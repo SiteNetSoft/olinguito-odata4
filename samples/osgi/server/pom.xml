@@ -32,7 +32,7 @@ Copyright 2026 SiteNetSoft - Migrated to Jakarta Servlet, added server-adapter-s
   <parent>
     <groupId>org.sitenetsoft.olinguito</groupId>
     <artifactId>odata-samples</artifactId>
-    <version>5.0.1</version>
+    <version>5.0.2-SNAPSHOT</version>
     <relativePath>../..</relativePath>
   </parent>
 

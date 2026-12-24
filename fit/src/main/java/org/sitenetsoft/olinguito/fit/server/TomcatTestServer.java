@@ -275,7 +275,7 @@ public class TomcatTestServer implements TestServer {
     private Properties properties;
 
     public TomcatTestServerBuilder addTecsvcWebApp(final boolean copy) throws IOException {
-      File tecsvcDir = new File("lib/server-tecsvc-servlet/target/odata-server-tecsvc-servlet-5.0.1");
+      File tecsvcDir = new File("lib/server-tecsvc-servlet/target/odata-server-tecsvc-servlet-5.0.2-SNAPSHOT");
       if (!tecsvcDir.exists()) {
         throw new RuntimeException("tecsvc webapp dir not found: " + tecsvcDir.getAbsolutePath()
                 + " (build module odata-server-tecsvc-servlet first)");
