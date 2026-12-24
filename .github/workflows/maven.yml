@@ -51,3 +51,11 @@ jobs:
         -Dtest=NoSuchTest -Dsurefire.failIfNoSpecifiedTests=false
         -Dquarkus.native.container-build=true
         -Dquarkus.native.additional-build-args=-J-XX:TieredStopAtLevel=1,--parallelism=8
+    - name: Upload native logs on failure
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: native-failure-logs
+        path: |
+          lib/server-tecsvc-quarkus/target/failsafe-reports
+          lib/server-tecsvc-quarkus/target/server-tecsvc-quarkus-native-image-source-jar

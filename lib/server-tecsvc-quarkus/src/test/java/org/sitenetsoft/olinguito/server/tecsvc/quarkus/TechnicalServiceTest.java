@@ -20,6 +20,8 @@ import org.junit.jupiter.api.Test;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.emptyOrNullString;
+import static org.hamcrest.Matchers.not;
 
 /**
  * JVM-mode integration tests for the Technical OData Service.
@@ -89,5 +91,37 @@ class TechnicalServiceTest {
             .when().get(BASE_PATH + "/NonExistentEntitySet")
             .then()
             .statusCode(404);
+    }
+
+    @Test
+    void testNotFoundBodyIsODataErrorJson() {
+        given()
+            .accept("application/json")
+            .when().get(BASE_PATH + "/NonExistentEntitySet")
+            .then()
+            .statusCode(404)
+            .body("error.message", not(emptyOrNullString()));
+    }
+
+    @Test
+    void testMalformedFilterReturns400WithMessage() {
+        given()
+            .accept("application/json")
+            .when().get(BASE_PATH + "/ESAllPrim?$filter=(((((")
+            .then()
+            .statusCode(400)
+            .body("error.message", not(emptyOrNullString()));
+    }
+
+    @Test
+    void testOversizedBodyReturns413() {
+        byte[] big = new byte[256 * 1024];
+        java.util.Arrays.fill(big, (byte) 'a');
+        given()
+            .contentType("application/json")
+            .body(new java.io.ByteArrayInputStream(big))
+            .when().post(BASE_PATH + "/ESAllPrim")
+            .then()
+            .statusCode(413);
     }
 }
