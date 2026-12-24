@@ -20,6 +20,8 @@
  * Copyright 2026 SiteNetSoft - Modernized instanceof to pattern matching
  * Copyright 2026 SiteNetSoft - Dynamic property options for aggregate expressions (OLINGO PR#171)
  * Copyright 2026 SiteNetSoft - OData 4.01: map ambiguous optional-parameter overloads to a 400 response
+ * Copyright 2026 SiteNetSoft - parser review: nested transformations, expand transformations and inline
+ *   aggregates count against the nesting depth
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser;
 
@@ -149,6 +151,17 @@ public class ApplyParser {
 
   private ApplyOption parseApply(EdmStructuredType referencedType)
       throws UriParserException, UriValidationException {
+    // concat(...) and groupby(...) nest transformation sequences.
+    ParserLimits.enter();
+    try {
+      return parseApplySequence(referencedType);
+    } finally {
+      ParserLimits.exit();
+    }
+  }
+
+  private ApplyOption parseApplySequence(EdmStructuredType referencedType)
+      throws UriParserException, UriValidationException {
     ApplyOptionImpl option = new ApplyOptionImpl();
     option.setEdmStructuredType(referencedType);
     do {
@@ -257,6 +270,19 @@ public class ApplyParser {
 	  }
 
   private AggregateExpression parseAggregateExpr(EdmStructuredType referencedType,
+      Map<String, AggregateExpressionDynamicPropertyOptions> dynamicProps,
+      Requirement aliasRequired)
+      throws UriParserException, UriValidationException {
+    // Inline aggregate expressions, path(aggregateExpr), nest.
+    ParserLimits.enter();
+    try {
+      return parseAggregateExprContent(referencedType, dynamicProps, aliasRequired);
+    } finally {
+      ParserLimits.exit();
+    }
+  }
+
+  private AggregateExpression parseAggregateExprContent(EdmStructuredType referencedType,
 		  Map<String, AggregateExpressionDynamicPropertyOptions> dynamicProps,
 		  Requirement aliasRequired)
       throws UriParserException, UriValidationException {
@@ -470,6 +496,17 @@ public class ApplyParser {
   }
 
   private ExpandOption parseExpandTrafo(final EdmStructuredType referencedType)
+      throws UriParserException, UriValidationException {
+    // expand(path, expand(...)) nests.
+    ParserLimits.enter();
+    try {
+      return parseExpandTrafoContent(referencedType);
+    } finally {
+      ParserLimits.exit();
+    }
+  }
+
+  private ExpandOption parseExpandTrafoContent(final EdmStructuredType referencedType)
       throws UriParserException, UriValidationException {
     ExpandItemImpl item = new ExpandItemImpl();
     item.setResourcePath(ExpandParser.parseExpandPath(tokenizer, edm, referencedType, item));

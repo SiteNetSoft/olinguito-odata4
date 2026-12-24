@@ -17,6 +17,7 @@
  * under the License.
  *
  * Copyright 2026 SiteNetSoft - Tier 7 Task 1: pinned case- and prefix-insensitive option names
+ * Copyright 2026 SiteNetSoft - parser review: only ASCII letters fold to option names
  */
 package org.sitenetsoft.olinguito.server.api.uri.queryoption;
 
@@ -49,6 +50,16 @@ class SystemQueryOptionKindTest {
     assertEquals(SystemQueryOptionKind.FILTER, SystemQueryOptionKind.get("$FILTER"));
     assertEquals(SystemQueryOptionKind.FILTER, SystemQueryOptionKind.get("Filter"));
     assertEquals(SystemQueryOptionKind.ORDERBY, SystemQueryOptionKind.get("OrderBy"));
+  }
+
+  @Test
+  void onlyAsciiLettersFoldToOptionNames() {
+    // The Kelvin sign (U+212A) lower-cases to an ASCII 'k', the dotless i and the long s upper-case
+    // to ASCII letters: none of them spells an option name.
+    assertNull(SystemQueryOptionKind.get("$s\u212Aip"));
+    assertNull(SystemQueryOptionKind.get("$f\u0131lter"));
+    assertNull(SystemQueryOptionKind.get("$\u017Felect"));
+    assertNull(SystemQueryOptionKind.get("$F\u0130LTER"));
   }
 
   @Test

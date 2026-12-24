@@ -26,6 +26,8 @@
  * Copyright 2026 SiteNetSoft - Tier 5 Wave 2 Task 3: $schemaversion is exempt from the
  * method-specific query-option checks, so it may also accompany non-read requests such as $batch
  * Copyright 2026 SiteNetSoft - Tier 8 Wave 4: allow $compute wherever $select is allowed
+ * Copyright 2026 SiteNetSoft - parser review: a PUT, PATCH or POST may carry $select and $expand only, every
+ *   option counts (not only the last one)
  */
 package org.sitenetsoft.olinguito.server.core.uri.validator;
 
@@ -373,16 +375,23 @@ public class UriValidator {
     }
   }
 
+  /**
+   * Whether every option is $select or $expand on a PUT, PATCH or POST request, the only options such a
+   * request may carry (they shape its response). Every option counts: before, only the last one decided,
+   * so "$filter=...&amp;$select=..." passed.
+   */
   private boolean checkIfSelectOrExpand(List<SystemQueryOption> options, HttpMethod httpMethod) {
-	boolean isSelectOrExpand = false;
-	for (SystemQueryOption queryOption : options) {
-		isSelectOrExpand = ((queryOption.getKind() == SystemQueryOptionKind.EXPAND) || 
-				(queryOption.getKind() == SystemQueryOptionKind.SELECT)) &&
-				(httpMethod == HttpMethod.PUT || httpMethod == HttpMethod.PATCH ||
-				httpMethod == HttpMethod.POST);
-	}
-	return isSelectOrExpand;
-}
+    if (httpMethod != HttpMethod.PUT && httpMethod != HttpMethod.PATCH && httpMethod != HttpMethod.POST) {
+      return false;
+    }
+    for (final SystemQueryOption queryOption : options) {
+      if (queryOption.getKind() != SystemQueryOptionKind.EXPAND
+          && queryOption.getKind() != SystemQueryOptionKind.SELECT) {
+        return false;
+      }
+    }
+    return true;
+  }
 
 private boolean isAction(final UriInfo uriInfo) {
     List<UriResource> uriResourceParts = uriInfo.getUriResourceParts();

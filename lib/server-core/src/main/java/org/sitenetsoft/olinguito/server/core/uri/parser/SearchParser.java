@@ -15,6 +15,9 @@
  * KIND, either express or implied. See the License for the
  * specific language governing permissions and limitations
  * under the License.
+ *
+ * Copyright 2026 SiteNetSoft - parser review: nested groups count against the nesting depth, operators
+ *   against ParserLimits.MAX_OPERATORS
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser;
 
@@ -47,9 +50,20 @@ public class SearchParser {
   }
 
   private SearchExpression processExprOr(UriTokenizer tokenizer) throws SearchParserException {
+    // Parenthesized groups recurse into this method.
+    enter();
+    try {
+      return processExprOrContent(tokenizer);
+    } finally {
+      ParserLimits.exit();
+    }
+  }
+
+  private SearchExpression processExprOrContent(UriTokenizer tokenizer) throws SearchParserException {
     SearchExpression left = processExprAnd(tokenizer);
 
     while (tokenizer.next(TokenKind.OrOperatorSearch)) {
+      countOperator();
       final SearchExpression right = processExprAnd(tokenizer);
       left = new SearchBinaryImpl(left, SearchBinaryOperatorKind.OR, right);
     }
@@ -62,6 +76,7 @@ public class SearchParser {
 
     while (tokenizer.next(TokenKind.AndOperatorSearch)) { 
       // Could be whitespace or whitespace-surrounded 'AND'.
+      countOperator();
       final SearchExpression right = processTerm(tokenizer);
       left = new SearchBinaryImpl(left, SearchBinaryOperatorKind.AND, right);
     }
@@ -107,5 +122,22 @@ public class SearchParser {
     return new SearchTermImpl(literal.substring(1, literal.length() - 1)
         .replace("\\\"", "\"")
         .replace("\\\\", "\\"));
+  }
+
+  private static void enter() throws SearchParserException {
+    if (!ParserLimits.tryEnter()) {
+      throw limitExceeded("nesting depth", ParserLimits.MAX_NESTING_DEPTH);
+    }
+  }
+
+  private static void countOperator() throws SearchParserException {
+    if (!ParserLimits.tryCountOperator()) {
+      throw limitExceeded("number of operators", ParserLimits.MAX_OPERATORS);
+    }
+  }
+
+  private static SearchParserException limitExceeded(final String limit, final int value) {
+    return new SearchParserException("The search query exceeds the parser limit for the " + limit + ".",
+        SearchParserException.MessageKeys.LIMIT_EXCEEDED, limit, Integer.toString(value));
   }
 }

@@ -19,6 +19,8 @@
  * Copyright 2026 SiteNetSoft - Add OpenType support ($select of dynamic properties)
  * Copyright 2026 SiteNetSoft - OData 4.01: map ambiguous optional-parameter overloads to a 400 response
  * Copyright 2026 SiteNetSoft - Tier 8 Wave 2: nested option group on a selected property
+ * Copyright 2026 SiteNetSoft - parser review: nested $select counts against the nesting depth; at most
+ *   ParserLimits.MAX_LIST_ITEMS items
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser;
 
@@ -75,21 +77,28 @@ public class SelectParser {
 
   public SelectOption parse(UriTokenizer tokenizer, final EdmStructuredType referencedType,
       final boolean referencedIsCollection) throws UriParserException, UriValidationException {
-    List<SelectItem> selectItems = new ArrayList<>();
-    final Set<String> pathsWithOptions = new HashSet<>();
-    SelectItem item;
-    do {
-      item = parseItem(tokenizer, referencedType, referencedIsCollection);
-      // [OData-Protocol] 11.2.5.1: "A property MUST NOT have select options specified in more than
-      // one place in a request." Listing a property twice without options is not forbidden here.
-      if (hasOptions(item) && !pathsWithOptions.add(pathOf(item))) {
-        throw new UriParserSemanticException("Select options given twice for the same property.",
-            UriParserSemanticException.MessageKeys.UNKNOWN_PART, pathOf(item));
-      }
-      selectItems.add(item);
-    } while (tokenizer.next(TokenKind.COMMA));
+    // A $select nested in a select item parses with a new SelectParser, so each level is one nesting level.
+    ParserLimits.enter();
+    try {
+      List<SelectItem> selectItems = new ArrayList<>();
+      final Set<String> pathsWithOptions = new HashSet<>();
+      SelectItem item;
+      do {
+        ParserLimits.checkListSize(selectItems.size());
+        item = parseItem(tokenizer, referencedType, referencedIsCollection);
+        // [OData-Protocol] 11.2.5.1: "A property MUST NOT have select options specified in more than
+        // one place in a request." Listing a property twice without options is not forbidden here.
+        if (hasOptions(item) && !pathsWithOptions.add(pathOf(item))) {
+          throw new UriParserSemanticException("Select options given twice for the same property.",
+              UriParserSemanticException.MessageKeys.UNKNOWN_PART, pathOf(item));
+        }
+        selectItems.add(item);
+      } while (tokenizer.next(TokenKind.COMMA));
 
-    return new SelectOptionImpl().setSelectItems(selectItems);
+      return new SelectOptionImpl().setSelectItems(selectItems);
+    } finally {
+      ParserLimits.exit();
+    }
   }
 
   private SelectItem parseItem(UriTokenizer tokenizer,

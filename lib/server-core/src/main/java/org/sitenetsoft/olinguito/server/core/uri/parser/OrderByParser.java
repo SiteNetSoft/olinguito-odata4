@@ -18,6 +18,7 @@
  *
  * Copyright 2026 SiteNetSoft - OLINGO-1557: $it in $expand resolves to parent entity type
  * Copyright 2026 SiteNetSoft - Refuse sorting by a geo value
+ * Copyright 2026 SiteNetSoft - parser review: at most ParserLimits.MAX_LIST_ITEMS $orderby items
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser;
 
@@ -60,6 +61,7 @@ public class OrderByParser {
       throws UriParserException, UriValidationException {
     OrderByOptionImpl orderByOption = new OrderByOptionImpl();
     do {
+      ParserLimits.checkListSize(orderByOption.getOrders().size());
       final Expression orderByExpression = new ExpressionParser(edm, odata)
           .parse(tokenizer, referencedType, crossjoinEntitySetNames, aliases, rootType);
       OrderByItemImpl item = new OrderByItemImpl();

@@ -15,6 +15,9 @@
  * KIND, either express or implied. See the License for the
  * specific language governing permissions and limitations
  * under the License.
+ *
+ * Copyright 2026 SiteNetSoft - parser review: message parameters are shortened, so no error echoes
+ *   an unbounded part of the request
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser;
 
@@ -28,12 +31,12 @@ abstract public class UriParserException extends ODataLibraryException {
   private static final long serialVersionUID = -6438700016830955949L;
 
   public UriParserException(final String developmentMessage, final MessageKey messageKey, final String... parameters) {
-    super(developmentMessage, messageKey, parameters);
+    super(developmentMessage, messageKey, ParserLimits.boundParameters(parameters));
   }
 
   public UriParserException(final String developmentMessage, final Throwable cause, final MessageKey messageKey,
       final String... parameters) {
-    super(developmentMessage, cause, messageKey, parameters);
+    super(developmentMessage, cause, messageKey, ParserLimits.boundParameters(parameters));
   }
 
   @Override

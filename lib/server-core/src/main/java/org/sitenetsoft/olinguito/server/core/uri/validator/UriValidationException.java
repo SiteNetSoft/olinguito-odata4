@@ -15,11 +15,15 @@
  * KIND, either express or implied. See the License for the
  * specific language governing permissions and limitations
  * under the License.
+ *
+ * Copyright 2026 SiteNetSoft - parser review: message parameters are shortened, so no error echoes
+ *   an unbounded part of the request
  */
 package org.sitenetsoft.olinguito.server.core.uri.validator;
 
 import java.io.Serial;
 import org.sitenetsoft.olinguito.server.api.ODataLibraryException;
+import org.sitenetsoft.olinguito.server.core.uri.parser.ParserLimits;
 
 public class UriValidationException extends ODataLibraryException {
 
@@ -73,12 +77,12 @@ public class UriValidationException extends ODataLibraryException {
 
   public UriValidationException(final String developmentMessage, final MessageKey messageKey,
       final String... parameters) {
-    super(developmentMessage, messageKey, parameters);
+    super(developmentMessage, messageKey, ParserLimits.boundParameters(parameters));
   }
 
   public UriValidationException(final String developmentMessage, final Throwable cause, final MessageKey messageKey,
       final String... parameters) {
-    super(developmentMessage, cause, messageKey, parameters);
+    super(developmentMessage, cause, messageKey, ParserLimits.boundParameters(parameters));
   }
 
   @Override

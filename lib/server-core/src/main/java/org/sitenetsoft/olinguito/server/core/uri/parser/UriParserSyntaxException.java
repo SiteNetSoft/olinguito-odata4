@@ -15,6 +15,8 @@
  * KIND, either express or implied. See the License for the
  * specific language governing permissions and limitations
  * under the License.
+ *
+ * Copyright 2026 SiteNetSoft - parser review: LIMIT_EXCEEDED for requests beyond the parser limits
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser;
 
@@ -43,7 +45,9 @@ public class UriParserSyntaxException extends UriParserException {
     /** parameter: alias name */
     DUPLICATED_ALIAS,
     /**Entity id must be followed by system query option id */
-    ENTITYID_MISSING_SYSTEM_QUERY_OPTION_ID;
+    ENTITYID_MISSING_SYSTEM_QUERY_OPTION_ID,
+    /** parameters: name of the limit, value of the limit (see {@link ParserLimits}) */
+    LIMIT_EXCEEDED;
 
     @Override
     public String getKey() {

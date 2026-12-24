@@ -22,6 +22,7 @@
  * Copyright 2026 SiteNetSoft - Tier 5 Wave 2 Task 1: $schemaversion system query option
  * Copyright 2026 SiteNetSoft - Tier 5 Wave 2 Task 3: $schemaversion is exempt from the
  * method-specific query-option checks
+ * Copyright 2026 SiteNetSoft - parser review: every option counts in the PUT/PATCH/POST $select/$expand check
  */
 package org.sitenetsoft.olinguito.server.core.uri.validator;
 
@@ -422,6 +423,21 @@ class UriValidatorTest {
     	          UriValidationException.MessageKeys.SYSTEM_QUERY_OPTION_NOT_ALLOWED_FOR_HTTP_METHOD);
     	validateWrong(URI_ENTITY, queryOptions[i], HttpMethod.PATCH,
     	          UriValidationException.MessageKeys.SYSTEM_QUERY_OPTION_NOT_ALLOWED_FOR_HTTP_METHOD);
+    }
+  }
+
+  @Test
+  void otherOptionNextToSelectOrExpandNotAllowedForHttpPutPatchAndPost() throws Exception {
+    // Every option counts, in either order: before, only the last option decided.
+    final HttpMethod[] methods = { HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.POST };
+    for (final HttpMethod method : methods) {
+      validateWrong(URI_ENTITY, QO_FILTER + '&' + QO_SELECT, method,
+          UriValidationException.MessageKeys.SYSTEM_QUERY_OPTION_NOT_ALLOWED_FOR_HTTP_METHOD);
+      validateWrong(URI_ENTITY, QO_SELECT + '&' + QO_FILTER, method,
+          UriValidationException.MessageKeys.SYSTEM_QUERY_OPTION_NOT_ALLOWED_FOR_HTTP_METHOD);
+      validateWrong(URI_ENTITY, QO_TOP + '&' + QO_EXPAND, method,
+          UriValidationException.MessageKeys.SYSTEM_QUERY_OPTION_NOT_ALLOWED_FOR_HTTP_METHOD);
+      validate(URI_ENTITY, QO_SELECT + '&' + QO_EXPAND, method);
     }
   }
 

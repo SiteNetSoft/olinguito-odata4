@@ -20,6 +20,7 @@
  * Copyright 2026 SiteNetSoft - OLINGO-1585: Updated Word token tests for unreserved chars
  * Copyright 2026 SiteNetSoft - Added tests for matchesPattern method tokenization
  * Copyright 2026 SiteNetSoft - Added tests for optional altitude/measure geo position elements
+ * Copyright 2026 SiteNetSoft - parser review: case folding of option names is ASCII only
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser;
 
@@ -87,6 +88,12 @@ class UriTokenizerTest {
     assertTrue(new UriTokenizer("Select").next(TokenKind.SELECT));
     assertTrue(new UriTokenizer("$TOP").next(TokenKind.TOP));
     assertTrue(new UriTokenizer("orderby").next(TokenKind.ORDERBY));
+
+    // Case folding is ASCII only: the dotless i, the long s and the Kelvin sign fold to ASCII
+    // letters in Java's equalsIgnoreCase, but they do not spell option names.
+    assertFalse(new UriTokenizer("$f\u0131lter").next(TokenKind.FILTER));
+    assertFalse(new UriTokenizer("$\u017Felect").next(TokenKind.SELECT));
+    assertFalse(new UriTokenizer("$s\u212Aip").next(TokenKind.SKIP));
 
     // Lambda operator names are case-insensitive too ([OData-URL] 5.1.1.10).
     assertTrue(new UriTokenizer("ANY").next(TokenKind.ANY));

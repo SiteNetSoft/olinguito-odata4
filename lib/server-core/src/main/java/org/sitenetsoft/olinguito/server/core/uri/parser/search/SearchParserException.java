@@ -15,6 +15,8 @@
  * KIND, either express or implied. See the License for the
  * specific language governing permissions and limitations
  * under the License.
+ *
+ * Copyright 2026 SiteNetSoft - parser review: LIMIT_EXCEEDED for search queries beyond the parser limits
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser.search;
 
@@ -38,7 +40,9 @@ public class SearchParserException extends UriParserSyntaxException {
     /** parameters: expectedToken actualToken */
     EXPECTED_DIFFERENT_TOKEN,
     /** parameter: actual token */
-    INVALID_END_OF_QUERY;
+    INVALID_END_OF_QUERY,
+    /** parameters: name of the limit, value of the limit (see ParserLimits) */
+    LIMIT_EXCEEDED;
 
     @Override
     public String getKey() {

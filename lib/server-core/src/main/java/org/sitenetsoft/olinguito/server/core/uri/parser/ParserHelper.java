@@ -24,9 +24,12 @@
  * Copyright 2026 SiteNetSoft - OData 4.01: dedupe alternate-key declarations, reject null key values
  * Copyright 2026 SiteNetSoft - OData 4.01: malformed optional-parameter default values are rejected with 400
  * Copyright 2026 SiteNetSoft - Tier 7 Tasks 5/6: reinterpret quoted literals against the expected type
+ * Copyright 2026 SiteNetSoft - parser review: alias resolution is bounded (chain length, number of expansions)
+ *   and no longer copies the alias map per level
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser;
 
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
@@ -287,22 +290,63 @@ public class ParserHelper {
           && aliasTokenizer.next(TokenKind.EOF))) {
         // The alias value is not an allowed literal value, so parse it again as expression.
         aliasTokenizer = new UriTokenizer(alias.getText());
-        // Don't pass on the current alias to avoid circular references.
-        Map<String, AliasQueryOption> aliasesInner = new HashMap<>(aliases);
-        aliasesInner.remove(name);
-        final Expression expression = new ExpressionParser(edm, odata)
-            .parse(aliasTokenizer, referringType, null, aliasesInner);
-        final EdmType expressionType = ExpressionParser.getType(expression);
-        if (aliasTokenizer.next(TokenKind.EOF)
-            && (expressionType == null || type == null || expressionType.equals(type))) {
-          ((AliasQueryOptionImpl) alias).setAliasValue(expression);
-        } else {
-          throw new UriParserSemanticException("Illegal value for alias '" + alias.getName() + "'.",
-              UriParserSemanticException.MessageKeys.UNKNOWN_PART, alias.getText());
+        // Every reference parses the value again, so the chain length and the number of
+        // expansions are limited; otherwise aliases referring twice to the next one cost 2^n parses.
+        ParserLimits.enterAlias();
+        try {
+          // Don't pass on the current alias to avoid circular references.
+          final Map<String, AliasQueryOption> aliasesInner = new AliasesWithout(aliases, name);
+          final Expression expression = new ExpressionParser(edm, odata)
+              .parse(aliasTokenizer, referringType, null, aliasesInner);
+          final EdmType expressionType = ExpressionParser.getType(expression);
+          if (aliasTokenizer.next(TokenKind.EOF)
+              && (expressionType == null || type == null || expressionType.equals(type))) {
+            ((AliasQueryOptionImpl) alias).setAliasValue(expression);
+          } else {
+            throw new UriParserSemanticException("Illegal value for alias '" + alias.getName() + "'.",
+                UriParserSemanticException.MessageKeys.UNKNOWN_PART, alias.getText());
+          }
+        } finally {
+          ParserLimits.exitAlias();
         }
       }
     }
     return alias;
+  }
+
+  /**
+   * A read-only view of the aliases without the one being resolved. A view instead of a copy:
+   * a chain of aliases would otherwise copy the whole alias map once per level.
+   */
+  private static final class AliasesWithout extends AbstractMap<String, AliasQueryOption> {
+    private final Map<String, AliasQueryOption> aliases;
+    private final String excluded;
+
+    private AliasesWithout(final Map<String, AliasQueryOption> aliases, final String excluded) {
+      this.aliases = aliases;
+      this.excluded = excluded;
+    }
+
+    @Override
+    public boolean containsKey(final Object key) {
+      return !excluded.equals(key) && aliases.containsKey(key);
+    }
+
+    @Override
+    public AliasQueryOption get(final Object key) {
+      return excluded.equals(key) ? null : aliases.get(key);
+    }
+
+    @Override
+    public Set<Entry<String, AliasQueryOption>> entrySet() {
+      final Set<Entry<String, AliasQueryOption>> entries = new HashSet<>();
+      for (final Entry<String, AliasQueryOption> entry : aliases.entrySet()) {
+        if (!excluded.equals(entry.getKey())) {
+          entries.add(entry);
+        }
+      }
+      return Collections.unmodifiableSet(entries);
+    }
   }
 
   protected static List<UriParameter> parseNavigationKeyPredicate(UriTokenizer tokenizer,

@@ -21,6 +21,9 @@
  * Copyright 2026 SiteNetSoft - Added matchesPattern method (OData 4.01 URL Conventions section 5.1.1.7.1)
  * Copyright 2026 SiteNetSoft - Accept optional altitude and measure elements in URL geo positions
  * Copyright 2026 SiteNetSoft - Tier 7 Task 3: match operator, function and suffix names ignoring case
+ * Copyright 2026 SiteNetSoft - parser review: JSON and geo-collection literals nest at most
+ *   ParserLimits.MAX_NESTING_DEPTH levels deep
+ * Copyright 2026 SiteNetSoft - parser review: keywords and option names fold ASCII letters only
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser;
 
@@ -212,6 +215,9 @@ public class UriTokenizer {
 
   private int savedStartIndex;
   private int savedIndex;
+
+  /** Current nesting depth of a JSON array/object or geo collection literal being scanned. */
+  private int literalNesting;
 
   public UriTokenizer(final String parseString) {
     this.parseString = parseString == null ? "" : parseString;
@@ -768,13 +774,20 @@ public class UriTokenizer {
    */
   private boolean nextConstantIgnoreCase(final String constant) {
     final int length = constant.length();
-    if (index + length <= parseString.length()
-        && constant.equalsIgnoreCase(parseString.substring(index, index + length))) {
-      index += length;
-      return true;
-    } else {
+    if (index + length > parseString.length()) {
       return false;
     }
+    // The constants are ASCII and so is the folding: String.equalsIgnoreCase would also match the
+    // dotless i, the long s or the Kelvin sign to ASCII letters.
+    for (int i = 0; i < length; i++) {
+      final char c = parseString.charAt(index + i);
+      final char k = constant.charAt(i);
+      if (c != k && (c > 0x7F || Character.toLowerCase(c) != Character.toLowerCase(k))) {
+        return false;
+      }
+    }
+    index += length;
+    return true;
   }
 
   /**
@@ -1457,14 +1470,23 @@ public class UriTokenizer {
   }
 
   private boolean nextCollection() {
-    if (nextConstantIgnoreCase("Collection") && nextCharacter('(') && nextGeo()) {
-      while (nextCharacter(',')) {
-        if (!nextGeo()) {
-          return false;
+    // A literal nested deeper than the parser allows is not a token; this also bounds the recursion.
+    if (literalNesting >= ParserLimits.MAX_NESTING_DEPTH) {
+      return false;
+    }
+    literalNesting++;
+    try {
+      if (nextConstantIgnoreCase("Collection") && nextCharacter('(') && nextGeo()) {
+        while (nextCharacter(',')) {
+          if (!nextGeo()) {
+            return false;
+          }
         }
       }
+      return nextCharacter(')');
+    } finally {
+      literalNesting--;
     }
-    return nextCharacter(')');
   }
 
   private boolean nextGeoCollection(final boolean isGeography) {
@@ -1528,6 +1550,19 @@ public class UriTokenizer {
    * @return whether a JSON array or object has been found at the current index
    */
   private boolean nextJsonArrayOrObject() {
+    // A literal nested deeper than the parser allows is not a token; this also bounds the recursion.
+    if (literalNesting >= ParserLimits.MAX_NESTING_DEPTH) {
+      return false;
+    }
+    literalNesting++;
+    try {
+      return nextJsonArrayOrObjectContent();
+    } finally {
+      literalNesting--;
+    }
+  }
+
+  private boolean nextJsonArrayOrObjectContent() {
     final int lastGoodIndex = index;
     if (nextCharacter('[')) {
       if (nextJsonValue()) {

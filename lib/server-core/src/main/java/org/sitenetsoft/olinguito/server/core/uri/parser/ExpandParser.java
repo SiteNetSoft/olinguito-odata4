@@ -18,6 +18,8 @@
  *
  * Copyright 2026 SiteNetSoft - Fixed $expand on derived type navigation properties (OLINGO-1221)
  * Copyright 2026 SiteNetSoft - OLINGO-1557: $it in $expand resolves to parent entity type
+ * Copyright 2026 SiteNetSoft - parser review: nested $expand counts against the nesting depth, an $expand list
+ *   has at most ParserLimits.MAX_LIST_ITEMS items, and a path on an untyped resource ($all) is a 400, not an NPE
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser;
 
@@ -83,19 +85,26 @@ public class ExpandParser {
   public ExpandOption parse(UriTokenizer tokenizer, final EdmStructuredType referencedType,
       final EdmType outerType)
       throws UriParserException, UriValidationException {
-    ExpandOptionImpl expandOption = new ExpandOptionImpl();
-    do {
-      // In the crossjoin case the start has to be an EntitySet name which will dictate the reference type
-      if (crossjoinEntitySetNames != null && !crossjoinEntitySetNames.isEmpty()) {
-        final ExpandItem item = parseCrossJoinItem(tokenizer);
-        expandOption.addExpandItem(item);
-      } else {
-        final ExpandItem item = parseItem(tokenizer, referencedType, outerType);
-        expandOption.addExpandItem(item);
-      }
-    } while (tokenizer.next(TokenKind.COMMA));
+    // Nested $expand options parse with a new ExpandParser, so each level is one nesting level.
+    ParserLimits.enter();
+    try {
+      ExpandOptionImpl expandOption = new ExpandOptionImpl();
+      do {
+        ParserLimits.checkListSize(expandOption.getExpandItems().size());
+        // In the crossjoin case the start has to be an EntitySet name which will dictate the reference type
+        if (crossjoinEntitySetNames != null && !crossjoinEntitySetNames.isEmpty()) {
+          final ExpandItem item = parseCrossJoinItem(tokenizer);
+          expandOption.addExpandItem(item);
+        } else {
+          final ExpandItem item = parseItem(tokenizer, referencedType, outerType);
+          expandOption.addExpandItem(item);
+        }
+      } while (tokenizer.next(TokenKind.COMMA));
 
-    return expandOption;
+      return expandOption;
+    } finally {
+      ParserLimits.exit();
+    }
   }
 
   private ExpandItem parseCrossJoinItem(UriTokenizer tokenizer) throws UriParserSemanticException {
@@ -140,6 +149,11 @@ public class ExpandParser {
       }
 
     } else {
+      if (referencedType == null) {
+        // Only '*' can be expanded on a resource without a structured type, e.g. $all.
+        throw new UriParserSemanticException("Expand paths need a structured type.",
+            UriParserSemanticException.MessageKeys.ONLY_FOR_STRUCTURAL_TYPES, "$expand");
+      }
       final EdmStructuredType typeCast = ParserHelper.parseTypeCast(tokenizer, edm, referencedType);
       if (typeCast != null) {
         item.setTypeFilter(typeCast);

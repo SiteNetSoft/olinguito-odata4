@@ -33,6 +33,8 @@
  * Copyright 2026 SiteNetSoft - Refuse comparing geo values except against null (eq/ne)
  * Copyright 2026 SiteNetSoft - Tier 7 Task 7: unprefixed enum and duration literals in expressions
  * Copyright 2026 SiteNetSoft - Tier 7 Task 9: parse the divby operator
+ * Copyright 2026 SiteNetSoft - parser review: the nesting depth (ParserLimits) is shared with nested parsers and
+ *   covers eq/ne chains and member paths; operators are counted; a null alias map is treated as empty
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser;
 
@@ -202,13 +204,10 @@ public class ExpressionParser {
     tokenToMethod = Collections.unmodifiableMap(temp);
   }
 
-  private static final int MAX_EXPRESSION_DEPTH = 128;
-
   private final Edm edm;
   private final OData odata;
 
   private UriTokenizer tokenizer;
-  private int expressionDepth;
   private Deque<UriResourceLambdaVariable> lambdaVariables = new ArrayDeque<>();
   private EdmType referringType;
   private EdmType rootType;
@@ -242,7 +241,8 @@ public class ExpressionParser {
     this.referringType = referringType;
     this.rootType = rootType;
     this.crossjoinEntitySetNames = crossjoinEntitySetNames;
-    this.aliases = aliases;
+    // A parser without alias context (e.g. a $filter nested in $select) resolves no alias.
+    this.aliases = aliases == null ? Map.of() : aliases;
 
     final Expression expression = parseExpression();
     checkNoCollection(expression);
@@ -250,14 +250,12 @@ public class ExpressionParser {
   }
 
   private Expression parseExpression() throws UriParserException, UriValidationException {
-    expressionDepth++;
-    if (expressionDepth > MAX_EXPRESSION_DEPTH) {
-      throw new UriParserSyntaxException("Expression too deeply nested.",
-          UriParserSyntaxException.MessageKeys.SYNTAX);
-    }
+    // The depth is shared with every parser this one creates (function parameters, aliases, $count options).
+    ParserLimits.enter();
     try {
     Expression left = parseAnd();
     while (tokenizer.next(TokenKind.OrOperator)) {
+      ParserLimits.countOperator();
       checkType(left, EdmPrimitiveTypeKind.Boolean);
       checkNoCollection(left);
       final Expression right = parseAnd();
@@ -268,13 +266,14 @@ public class ExpressionParser {
     }
     return left;
     } finally {
-      expressionDepth--;
+      ParserLimits.exit();
     }
   }
 
   private Expression parseAnd() throws UriParserException, UriValidationException {
     Expression left = parseExprEquality();
     while (tokenizer.next(TokenKind.AndOperator)) {
+      ParserLimits.countOperator();
       checkType(left, EdmPrimitiveTypeKind.Boolean);
       checkNoCollection(left);
       final Expression right = parseExprEquality();
@@ -291,7 +290,15 @@ public class ExpressionParser {
     TokenKind operatorTokenKind = ParserHelper.next(tokenizer, TokenKind.EqualsOperator, TokenKind.NotEqualsOperator);
     // Null for everything other than EQ or NE
     while (operatorTokenKind != null) {
-      Expression right = parseExprEquality();
+      ParserLimits.countOperator();
+      // eq and ne are right-recursive, so each operator of a chain is one more nesting level.
+      ParserLimits.enter();
+      Expression right;
+      try {
+        right = parseExprEquality();
+      } finally {
+        ParserLimits.exit();
+      }
       // OData 4.01 allows the enum and duration type prefixes to be omitted, leaving a plain
       // quoted string; retype such an operand to the type it is compared with (item 9b).
       right = retypeQuotedLiteral(right, getType(left));
@@ -315,6 +322,7 @@ public class ExpressionParser {
           TokenKind.LessThanOperator, TokenKind.LessThanOrEqualsOperator);
       // Null for everything other than GT or GE or LT or LE
       while (operatorTokenKind != null) {
+        ParserLimits.countOperator();
         final Expression right = parseExprAdd();
         checkRelationTypes(left, right);
         left = new BinaryImpl(left, tokenToBinaryOperator.get(operatorTokenKind), right,
@@ -356,6 +364,7 @@ public class ExpressionParser {
     TokenKind operatorTokenKind = ParserHelper.next(tokenizer, TokenKind.AddOperator, TokenKind.SubOperator);
     // Null for everything other than ADD or SUB
     while (operatorTokenKind != null) {
+      ParserLimits.countOperator();
       final Expression right = parseExprMul();
       final EdmType resultType = getAddSubTypeAndCheckLeftAndRight(left, right,
           operatorTokenKind == TokenKind.SubOperator);
@@ -372,6 +381,7 @@ public class ExpressionParser {
         TokenKind.MulOperator, TokenKind.DivByOperator, TokenKind.DivOperator, TokenKind.ModOperator);
     // Null for everything other than MUL or DIVBY or DIV or MOD
     while (operatorTokenKind != null) {
+      ParserLimits.countOperator();
       checkNumericType(left);
       final Expression right = parseExprUnary();
       checkNumericType(right);
@@ -389,12 +399,14 @@ public class ExpressionParser {
 
   private Expression parseExprUnary() throws UriParserException, UriValidationException {
     if (tokenizer.next(TokenKind.MinusOperator)) {
+      ParserLimits.countOperator();
       final Expression expression = parseExprPrimary();
       if (!isType(getType(expression), EdmPrimitiveTypeKind.Duration)) {
         checkNumericType(expression);
       }
       return new UnaryImpl(UnaryOperatorKind.MINUS, expression, getType(expression));
     } else if (tokenizer.next(TokenKind.NotOperator)) {
+      ParserLimits.countOperator();
       final Expression expression = parseExprValue();
       checkType(expression, EdmPrimitiveTypeKind.Boolean);
       checkNoCollection(expression);
@@ -409,11 +421,13 @@ public class ExpressionParser {
   private Expression parseExprPrimary() throws UriParserException, UriValidationException {
     final Expression left = parseExprValue();
     if (isEnumType(left) && tokenizer.next(TokenKind.HasOperator)) {
+      ParserLimits.countOperator();
       ParserHelper.requireNext(tokenizer, TokenKind.EnumValue);
       final Expression right = createEnumExpression(tokenizer.getText());
       return new BinaryImpl(left, BinaryOperatorKind.HAS, right,
           odata.createPrimitiveTypeInstance(EdmPrimitiveTypeKind.Boolean));
     } else if (tokenizer.next(TokenKind.InOperator)) {
+      ParserLimits.countOperator();
       // A dynamic (open-type) member's type is unknown until parse time, so the left operand's
       // OWN kind is unconstrained (compatible with any primitive). That does not exempt the
       // right-hand candidate(s) from their own primitive-ness check, though: a non-primitive
@@ -1016,6 +1030,17 @@ public class ExpressionParser {
   }
 
   private void parsePropertyPathExpr(UriInfoImpl uriInfo, final UriResourcePartTyped lastResource)
+      throws UriParserException, UriValidationException {
+    // Each segment of a member path (NavOne/NavOne/...) recurses once more.
+    ParserLimits.enter();
+    try {
+      parsePropertyPathSegment(uriInfo, lastResource);
+    } finally {
+      ParserLimits.exit();
+    }
+  }
+
+  private void parsePropertyPathSegment(UriInfoImpl uriInfo, final UriResourcePartTyped lastResource)
       throws UriParserException, UriValidationException {
 
     final String oDataIdentifier = tokenizer.getText();
