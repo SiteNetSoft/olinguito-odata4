@@ -14,6 +14,7 @@
  * limitations under the License.
  *
  * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): bearer token bound to the service-root origin
+ * Copyright 2026 SiteNetSoft - Final review: per-client appliesTo
  */
 package org.sitenetsoft.olinguito.client.adapter.quarkus.runtime;
 
@@ -43,9 +44,13 @@ import java.util.Optional;
  * (the adapter default, a configured basic-auth or proxy factory, or a user-supplied
  * {@code HttpClientFactory} bean); it never replaces it.
  * <p>
- * Bearer and basic authentication are mutually exclusive per client: when this bean exists and
- * {@code quarkus.odata-client[.<name>].basic-auth.enabled} is set for a client, the application
- * fails at start.
+ * The bean applies to every client unless {@link #appliesTo(String)} says otherwise. A client it
+ * does not apply to gets no bearer decorator and is left exactly as configured, so one application
+ * can mix bearer clients with clients that use basic authentication or another scheme.
+ * <p>
+ * Bearer and basic authentication are mutually exclusive per client: when this bean applies to a
+ * client and {@code quarkus.odata-client[.<name>].basic-auth.enabled} is set for that client, the
+ * application fails at start.
  */
 public interface ODataClientAuthenticator {
 
@@ -57,4 +62,16 @@ public interface ODataClientAuthenticator {
      *         {@code Authorization} header
      */
     Optional<String> bearerToken(String clientName);
+
+    /**
+     * Tells whether this authenticator supplies the bearer token of the given client. It is asked
+     * once per client, when the client is built and when it is validated at start, never per request.
+     * Return {@code false} for clients that use another scheme, such as basic authentication.
+     *
+     * @param clientName the client name; {@link ODataClientNames#DEFAULT} for the unnamed client
+     * @return {@code true} (the default) to send this authenticator's token on the client's requests
+     */
+    default boolean appliesTo(String clientName) {
+        return true;
+    }
 }

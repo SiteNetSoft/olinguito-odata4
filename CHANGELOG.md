@@ -1,0 +1,103 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## 5.0.1 - 2026-12-24
+
+The first release after a line-by-line review of the server request path, the URI parser, the JSON
+serializer and the client. The review findings are in `docs/superpowers/reviews/`: request path
+7 Important and 11 Minor, URI parser 1 Critical, 7 Important and 10 Minor, JSON serializer 7 Important
+and 6 Minor, client 9 Important and 9 Minor. Items that were deferred are listed in those files.
+
+### Security
+
+- Error bodies never echo header values or exception text, in the servlet, javax servlet and Quarkus
+  adapters and in server-core. Unexpected 500 causes are logged through the core `System.Logger`
+  instead.
+- The Quarkus adapter trusts the forwarded host only when both
+  `quarkus.http.proxy.proxy-address-forwarding` and `quarkus.http.proxy.enable-forwarded-host` are true.
+  When they are not both true, `@odata.context`, `@odata.nextLink` and the other absolute URLs are
+  built from the local socket address (for example `http://10.0.0.5:8080/...`), not from the `Host`
+  header. See the deployment note below.
+- Client: the NTLM credentials of `NTLMAuthHttpClientFactory` (Apache) are offered only to the
+  request's own origin.
+- The Quarkus OData routes use the Quarkus body handler and therefore honour
+  `quarkus.http.limits.max-body-size`. The `tecsvc-quarkus` demo sets `max-body-size=100K`.
+- Parser limits: nesting depth 128 (shared across nested parsers), 5,000 operators per expression, 1,000
+  list items, an alias chain of 32 and 256 alias expansions per request, and at most 100 characters of a
+  token echoed in a message. Very large but otherwise valid requests now get 400.
+- Client: the bearer token is sent only to the service-root origin (an `Authorization` header set by the
+  caller wins); header values containing CR or LF are rejected; error response bodies are capped at
+  1 MiB; the Apache connect timeout is 30 seconds (was 3 minutes) and the socket timeout 180 seconds.
+- `OkHttpNTLMAuthClientFactory` is deprecated: it installed a JVM-wide `java.net.Authenticator`.
+- Dependencies: Jackson 2.23.1, Netty 4.1.142 (non-Quarkus modules), Tomcat 10.1.63 (Tomcat 9 for the
+  javax tests), Quarkus 3.39.5, org.json 20261213, JaCoCo 0.8.16, Apache HttpClient 5.6.6 (fixes
+  CVE-2026-71290) with HttpCore 5.4.4, OkHttp 5.5.1.
+
+### Changed
+
+- `client-adapter-quarkus`: `service-root` is run-time configuration; the `oauth2` group is removed;
+  `enabled` is build-time only. The `EdmEnabledODataClient` bean always exists for an enabled client and
+  throws on first use when `service-root` is missing. The bearer authenticator and basic authentication
+  are mutually exclusive, and misconfiguration fails at startup. Named clients are discovered from
+  build-time property names, so a client configured only through environment variables or a profile gets
+  no bean.
+- Error messages for header-derived error keys now use fixed text, and the version error reads
+  "Only OData versions '4.0' and '4.01' are supported."
+- Core-produced 405 responses carry an `Allow` header (the adapters' 405 for an unknown HTTP method
+  does not yet).
+- The `server-core-ext` error path (`ErrorHandler`, used by `ServiceDispatcher` and the servlet
+  `OData4HttpHandler`) logs the cause of a 5xx other than 501 at ERROR through `System.Logger` and
+  never echoes exception text, including when the error processor itself fails.
+- Quarkus server: a `DELETE` with a request body is 400. `quarkus.odata.debug` is honoured. A 500
+  from the core, including a deliberate `ODataApplicationException` with status 500, is sent with the
+  fixed server-error body; its message is not shown to the client.
+- Servlet adapters (`jakarta` and `javax`): `X-HTTP-Method` or `X-HTTP-Method-Override` on a request
+  that is not a `POST` is 400 (it used to be ignored). `setSplit` after the first request throws
+  `IllegalStateException`.
+- Client: custom header names must be RFC 9110 tokens, otherwise `IllegalArgumentException`.
+  `EdmEnabledODataClient` request checking matches the service root only at a path-segment boundary,
+  so URIs that used to pass (for example `/odata2/...` against the root `/odata`) may now throw.
+  The asynchronous `get()` waits up to the response timeout instead of returning early.
+- `PUT`, `PATCH` and `POST` with `?$select&$format` are now 400.
+- Expanded entities carry their own entity-set id. `$ref` payloads carry only `@odata.id` (plus type and
+  annotations). `deltaLink` appears only on the last page.
+- `NO_CONTEXT_URL` is thrown synchronously from the streamed serializer methods, and streamed-serializer
+  errors are logged.
+- Client: the media format and the value format are separate settings; there is a single
+  `client.properties`, in `client-adapter-apache`.
+
+### Added
+
+- `server-adapter-servlet-javax`: servlet adapter for `javax.servlet` containers (Tomcat 9).
+- `ODataClientAuthenticator`: bearer-token bean for the Quarkus client adapter. Its
+  `appliesTo(clientName)` method (default `true`) limits it to some clients, so bearer clients and
+  basic-auth clients can live in one application.
+- `ParserLimits`: the URI parser limits.
+- `LoggingErrorProcessor` for the Quarkus adapter.
+- Release tooling: release workflow, `bin/release-check.sh` and `docs/RELEASING.md`; a dispatch-only
+  native CI job; a CI matrix on Java 17, 21 and 25.
+
+### Fixed
+
+- `$entity?$id=$entity` recursion; `OData-Version: ;` returning 500; `Accept: ,` crashing; the error
+  format being taken from another request on a shared handler; POST, PUT and PATCH hanging on the
+  Quarkus adapter.
+- NaN and INF serialized as invalid JSON; numeric type definitions serialized as strings; `#null` types.
+- The URI parser, JSON serializer and client findings not listed above (see the review files).
+
+### Deployment note
+
+Behind a gateway or reverse proxy, set `quarkus.http.proxy.proxy-address-forwarding=true`,
+`quarkus.http.proxy.enable-forwarded-host=true` and `quarkus.http.proxy.trusted-proxies` (the
+gateway's addresses). Otherwise the absolute URLs in responses point at the service's local address.
+
+### Known
+
+- Contained entities at `odata.metadata=full` currently get `@odata.id: null`.
+- The Quarkus 3.39.5 BOM pins Netty 4.1.136 and Vert.x 4.5.30, which carry open advisories. The
+  extensions do not override them: the consuming application's Quarkus BOM decides.
+- OWASP dependency-check (NVD only) is otherwise clean. `dependency-check-suppressions.xml` records two
+  false positives (CVE-2023-1932 on the Quarkus SPI jar, and CVE-2026-53914, a Kotlin Gradle build cache
+  issue, on `kotlin-stdlib` pulled in by OkHttp).

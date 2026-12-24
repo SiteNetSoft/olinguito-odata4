@@ -15,6 +15,8 @@
  * KIND, either express or implied. See the License for the
  * specific language governing permissions and limitations
  * under the License.
+ *
+ * Copyright 2026 SiteNetSoft - Final review: 5xx causes logged, no exception text in error bodies
  */
 package org.sitenetsoft.olinguito.server.core;
 
@@ -40,6 +42,12 @@ import org.sitenetsoft.olinguito.server.core.uri.parser.UriParserSyntaxException
 import org.sitenetsoft.olinguito.server.core.uri.validator.UriValidationException;
 
 public class ErrorHandler {
+  private static final System.Logger LOG = System.getLogger(ErrorHandler.class.getName());
+
+  /** Body sent when the error processor itself fails; never carries exception text. */
+  static final String ERROR_PROCESSING_FAILED_BODY =
+      "{\"error\":{\"code\":null,\"message\":\"An unexpected exception occurred during error processing.\"}}";
+
   private final OData odata;
   private final ServiceHandler handler;
   private final ContentType contentType;
@@ -54,39 +62,34 @@ public class ErrorHandler {
   }
 
   public void handleException(Exception e, ODataRequest request, ODataResponse response) {
+    final ODataServerError serverError = createServerError(e);
+    logError(serverError, e);
+    handleServerError(request, response, serverError);
+  }
+
+  private static ODataServerError createServerError(final Exception e) {
     if (e instanceof UriValidationException uriValidationException) {
-      ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(uriValidationException, null);
-      handleServerError(request, response, serverError);
+      return ODataExceptionHelper.createServerErrorObject(uriValidationException, null);
     } else if(e instanceof UriParserSemanticException uriParserSemanticException) {
-      ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(uriParserSemanticException, null);
-      handleServerError(request, response, serverError);
+      return ODataExceptionHelper.createServerErrorObject(uriParserSemanticException, null);
     } else if(e instanceof UriParserSyntaxException uriParserSyntaxException) {
-      ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(uriParserSyntaxException, null);
-      handleServerError(request, response, serverError);
+      return ODataExceptionHelper.createServerErrorObject(uriParserSyntaxException, null);
     } else if(e instanceof UriParserException uriParserException) {
-      ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(uriParserException, null);
-      handleServerError(request, response, serverError);
+      return ODataExceptionHelper.createServerErrorObject(uriParserException, null);
     } else if(e instanceof ContentNegotiatorException contentNegotiatorException) {
-      ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(contentNegotiatorException, null);
-      handleServerError(request, response, serverError);
+      return ODataExceptionHelper.createServerErrorObject(contentNegotiatorException, null);
     } else if(e instanceof SerializerException serializerException) {
-      ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(serializerException, null);
-      handleServerError(request, response, serverError);
+      return ODataExceptionHelper.createServerErrorObject(serializerException, null);
     } else if(e instanceof BatchDeserializerException batchDeserializerException) {
-      ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(batchDeserializerException, null);
-      handleServerError(request, response, serverError);
+      return ODataExceptionHelper.createServerErrorObject(batchDeserializerException, null);
     } else if(e instanceof DeserializerException deserializerException) {
-      ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(deserializerException, null);
-      handleServerError(request, response, serverError);
+      return ODataExceptionHelper.createServerErrorObject(deserializerException, null);
     } else if(e instanceof ODataHandlerException oDataHandlerException) {
-      ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(oDataHandlerException, null);
-      handleServerError(request, response, serverError);
+      return ODataExceptionHelper.createServerErrorObject(oDataHandlerException, null);
     } else if(e instanceof ODataApplicationException oDataApplicationException) {
-      ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(oDataApplicationException);
-      handleServerError(request, response, serverError);
-    }else {
-      ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(e);
-      handleServerError(request, response, serverError);
+      return ODataExceptionHelper.createServerErrorObject(oDataApplicationException);
+    } else {
+      return ODataExceptionHelper.createServerErrorObject(e);
     }
   }
 
@@ -98,13 +101,28 @@ public class ErrorHandler {
       handler.processError(serverError, errorResponse);
     } catch (Exception e) {
       // This should never happen but to be sure we have this catch here
-      // to prevent sending a stacktrace to a client.
-      String responseContent = "{\"error\":{\"code\":null,\"message\":\"An unexpected exception occurred during "
-          + "error processing with message: " + e.getMessage() + "\"}}"; //$NON-NLS-1$ //$NON-NLS-2$
+      // to prevent sending a stacktrace or exception text to a client.
+      LOG.log(System.Logger.Level.ERROR, "OData error processing failed", e);
+      final String responseContent = ERROR_PROCESSING_FAILED_BODY;
       response.setContent(new ByteArrayInputStream(responseContent.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
       response.setStatusCode(HttpStatusCode.INTERNAL_SERVER_ERROR.getStatusCode());
       response.setHeader(HttpHeader.CONTENT_TYPE,
           ContentType.APPLICATION_JSON.toContentTypeString());
+    }
+  }
+
+  /**
+   * Same rule as the core request handler: unexpected server errors (5xx except 501) are logged at
+   * ERROR with the cause, because the error body sent to the client carries only a fixed message.
+   * Client errors are logged at DEBUG.
+   */
+  private static void logError(final ODataServerError serverError, final Exception exception) {
+    final int status = serverError.getStatusCode();
+    if (status >= HttpStatusCode.INTERNAL_SERVER_ERROR.getStatusCode()
+        && status != HttpStatusCode.NOT_IMPLEMENTED.getStatusCode()) {
+      LOG.log(System.Logger.Level.ERROR, "OData request failed with status " + status, exception);
+    } else if (LOG.isLoggable(System.Logger.Level.DEBUG)) {
+      LOG.log(System.Logger.Level.DEBUG, "OData request rejected with status " + status, exception);
     }
   }
 }

@@ -36,6 +36,7 @@
  * (a literal trailing slash is not the /$query segment and must reach the URI parser's 400)
  * Copyright 2026 SiteNetSoft - request path review: no header echo, masked and logged 500s, version and
  * Accept parsing faults are 400s, $entity self-reference, per-request error format, Allow on 405
+ * Copyright 2026 SiteNetSoft - Final review: version message names 4.0 and 4.01
  */
 package org.sitenetsoft.olinguito.server.core;
 
@@ -1391,7 +1392,7 @@ class ODataHandlerImplTest {
     assertEquals(400, response.getStatusCode());
     assertNotNull(response.getContent());
     String doc = new String(response.getContent().readAllBytes(), StandardCharsets.UTF_8);
-    assertTrue(doc.contains("Only OData version '4.0' is supported."));
+    assertTrue(doc.contains("Only OData versions '4.0' and '4.01' are supported."));
     assertFalse(doc.contains("3.0"));
   }
 
@@ -1409,7 +1410,7 @@ class ODataHandlerImplTest {
     assertEquals(400, response.getStatusCode());
     assertNotNull(response.getContent());
     String doc = new String(response.getContent().readAllBytes(), StandardCharsets.UTF_8);
-    assertTrue(doc.contains("Only OData version '4.0' is supported."));
+    assertTrue(doc.contains("Only OData versions '4.0' and '4.01' are supported."));
     assertFalse(doc.contains("5.0"));
   }
   
@@ -1427,7 +1428,7 @@ class ODataHandlerImplTest {
     assertEquals(400, response.getStatusCode());
     assertNotNull(response.getContent());
     String doc = new String(response.getContent().readAllBytes(), StandardCharsets.UTF_8);
-    assertTrue(doc.contains("Only OData version '4.0' is supported."));
+    assertTrue(doc.contains("Only OData versions '4.0' and '4.01' are supported."));
     assertFalse(doc.contains("3.0"));
   }
   
@@ -1473,7 +1474,7 @@ class ODataHandlerImplTest {
     assertEquals(400, response.getStatusCode());
     assertNotNull(response.getContent());
     String doc = new String(response.getContent().readAllBytes(), StandardCharsets.UTF_8);
-    assertTrue(doc.contains("Only OData version '4.0' is supported."));
+    assertTrue(doc.contains("Only OData versions '4.0' and '4.01' are supported."));
     assertFalse(doc.contains("3.0"));
   }
   
@@ -1492,7 +1493,7 @@ class ODataHandlerImplTest {
     assertEquals(400, response.getStatusCode());
     assertNotNull(response.getContent());
     String doc = new String(response.getContent().readAllBytes(), StandardCharsets.UTF_8);
-    assertTrue(doc.contains("Only OData version '4.0' is supported."));
+    assertTrue(doc.contains("Only OData versions '4.0' and '4.01' are supported."));
     assertFalse(doc.contains("5.0"));
   }
   

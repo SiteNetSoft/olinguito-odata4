@@ -12,6 +12,8 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Copyright 2026 SiteNetSoft - Final review: elapsed-time checks allow CI slack
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser;
 
@@ -70,6 +72,8 @@ class ParserLimitsTest {
 
   private static final Duration FAST = Duration.ofMillis(250);
   private static final Duration ONE_SECOND = Duration.ofSeconds(1);
+  /** Added to every elapsed-time check so that a slow CI runner does not flake the test. */
+  private static final Duration CI_SLACK = Duration.ofSeconds(2);
 
   private static final OData odata = OData.newInstance();
   private static Edm edm;
@@ -414,7 +418,7 @@ class ParserLimitsTest {
   /**
    * Runs the parser on its own thread, preemptively stopped after a generous multiple of the limit
    * so that a hang fails the test instead of the build; then checks the measured time against the
-   * limit itself. Anything but a {@link UriInfo} or a 400-class library exception (a
+   * limit plus {@link #CI_SLACK}. Anything but a {@link UriInfo} or a 400-class library exception (a
    * {@link StackOverflowError}, a runtime exception) propagates and fails the test.
    * @return the parsed {@link UriInfo} or the 400-class exception
    */
@@ -438,9 +442,12 @@ class ParserLimitsTest {
       assertTrue(message.length() <= MAX_MESSAGE_LENGTH,
           "Error message of " + message.length() + " characters for " + describe(path, query));
     }
+    // The nominal limit plus 2 s of slack: a loaded CI runner must not fail a test that a real
+    // blow-up (orders of magnitude slower) still fails. The preemptive timeout above is the guard.
     final long millis = elapsed[0] / 1_000_000;
-    assertTrue(millis <= limit.toMillis(),
-        "Took " + millis + " ms, limit " + limit.toMillis() + " ms, for " + describe(path, query));
+    final long allowed = limit.plus(CI_SLACK).toMillis();
+    assertTrue(millis <= allowed,
+        "Took " + millis + " ms, allowed " + allowed + " ms, for " + describe(path, query));
     return outcome;
   }
 

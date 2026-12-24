@@ -18,6 +18,7 @@
  *
  * Copyright 2026 SiteNetSoft - Replaced wildcard import with explicit imports
  * Copyright 2026 SiteNetSoft - OLINGO-1314: Don't echo raw header values in error messages (XSS)
+ * Copyright 2026 SiteNetSoft - Final review: version message names 4.0 and 4.01
  */
 package org.sitenetsoft.olinguito.server.adapter.servlet;
 
@@ -122,7 +123,8 @@ public class OData4HttpHandler {
             && ODataServiceVersion.isBiggerThan(ODataServiceVersion.V40.toString(), maxVersion)) {
       throw new ODataHandlerException("ODataVersion not supported.",
               ODataHandlerException.MessageKeys.ODATA_VERSION_NOT_SUPPORTED,
-              ODataServiceVersion.V40.toString());
+              ODataServiceVersion.V40.toString(),
+              ODataServiceVersion.V401.toString());
     }
   }
 

@@ -17,6 +17,7 @@
  * Copyright 2026 SiteNetSoft - Pluggable HTTP adapter support (apache/okhttp)
  * Copyright 2026 SiteNetSoft - Run-time configuration via RuntimeValue, bearer authenticator
  * Copyright 2026 SiteNetSoft - Bearer token bound to the service-root origin; validation releases its beans
+ * Copyright 2026 SiteNetSoft - Final review: authenticator applied per client
  */
 package org.sitenetsoft.olinguito.client.adapter.quarkus.runtime;
 
@@ -191,8 +192,10 @@ public class ODataClientRecorder {
 
     /**
      * Builds the complete HTTP client factory of a client: {@link #composeHttpClientFactory}
-     * then the bearer decorator. A bearer authenticator and basic-auth are mutually exclusive
-     * per client, since both set the {@code Authorization} header and one would silently win.
+     * then the bearer decorator. The authenticator is used only for the clients it
+     * {@linkplain ODataClientAuthenticator#appliesTo(String) applies to}. For those, a bearer
+     * authenticator and basic-auth are mutually exclusive, since both set the
+     * {@code Authorization} header and one would silently win.
      *
      * @return the factory to install on the client
      */
@@ -200,9 +203,11 @@ public class ODataClientRecorder {
             String clientName,
             HttpClientFactory adapterDefault,
             HttpClientFactory userFactory,
-            ODataClientAuthenticator authenticator,
+            ODataClientAuthenticator authenticatorBean,
             ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig) {
 
+        ODataClientAuthenticator authenticator =
+                authenticatorBean != null && authenticatorBean.appliesTo(clientName) ? authenticatorBean : null;
         if (authenticator != null && clientConfig != null && clientConfig.basicAuth().enabled()) {
             throw new IllegalStateException("OData client '" + clientName
                     + "': " + propertyName(clientName, "basic-auth.enabled")

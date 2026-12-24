@@ -25,3 +25,6 @@ dependency-reduced-pom.xml
 # the forked test JVM was running; apache-rat then fails the build on their missing licence.
 hs_err_pid*.log
 replay_pid*.log
+
+# Local planning scratch space (task briefs, reviews, ledgers); never part of the repository.
+.superpowers/

@@ -698,6 +698,30 @@ With the Quarkus extension (`client-adapter-quarkus`), an application bean imple
 - Without a `service-root`, every request of the client gets the token.
 - An `Authorization` header set on the request (`addCustomHeader` as above) always wins; set it
   explicitly to send credentials to another origin on purpose.
+- The bean applies to every client by default. Override `appliesTo(String clientName)` to return
+  `false` for clients that use another scheme: those clients get no bearer token and keep their own
+  configuration.
+- Bearer and basic authentication are exclusive per client: if the bean applies to a client that
+  also sets `quarkus.odata-client[.<name>].basic-auth.enabled`, the application fails at start.
+
+```java
+@ApplicationScoped
+public class BillingTokens implements ODataClientAuthenticator {
+
+    @Inject
+    TokenSource tokens;   // your token source
+
+    @Override
+    public boolean appliesTo(String clientName) {
+        return "billing".equals(clientName);   // the "erp" client uses basic-auth
+    }
+
+    @Override
+    public Optional<String> bearerToken(String clientName) {
+        return Optional.of(tokens.current());
+    }
+}
+```
 
 ## See Also
 

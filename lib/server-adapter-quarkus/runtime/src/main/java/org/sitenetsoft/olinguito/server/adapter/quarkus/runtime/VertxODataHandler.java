@@ -14,6 +14,7 @@
  * limitations under the License.
  *
  * Copyright 2026 SiteNetSoft - Removed unnecessary boxing and modernized length checks
+ * Copyright 2026 SiteNetSoft - Final review: replaced-500 log line at DEBUG
  */
 package org.sitenetsoft.olinguito.server.adapter.quarkus.runtime;
 
@@ -117,9 +118,10 @@ public class VertxODataHandler implements Handler<RoutingContext> {
             if (debugResponse != null) {
                 writeResponse(ctx.response(), debugResponse);
             } else if (odResponse.getStatusCode() == 500) {
-                // The core turns an unexpected processor exception into a 500 whose message is the
-                // exception text. Never send that to the client.
-                LOG.warn("OData processing ended with status 500; response body replaced");
+                // Never send a core 500 body to the client: a deliberate ODataApplicationException
+                // 500 may carry application text. The core has already logged the cause at ERROR,
+                // so this line is DEBUG only.
+                LOG.debug("OData processing ended with status 500; response body replaced");
                 sendError(ctx.response(), 500, CODE_SERVER_ERROR, MSG_SERVER_ERROR);
             } else {
                 writeResponse(ctx.response(), odResponse);

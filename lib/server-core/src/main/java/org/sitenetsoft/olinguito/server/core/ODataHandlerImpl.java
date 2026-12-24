@@ -42,6 +42,7 @@
  * message and its cause is logged; a non-numeric OData-Version or OData-MaxVersion is a 400; the error
  * format comes from the failing request only (the handler may be shared between threads); a 405 carries
  * an Allow header; a failing error-format negotiation still yields an error response
+ * Copyright 2026 SiteNetSoft - Final review: version message names 4.0 and 4.01
  */
 package org.sitenetsoft.olinguito.server.core;
 
@@ -772,7 +773,8 @@ public class ODataHandlerImpl implements ODataHandler {
     if (!valid) {
       throw new ODataHandlerException("ODataVersion not supported.",
           ODataHandlerException.MessageKeys.ODATA_VERSION_NOT_SUPPORTED,
-          ODataServiceVersion.V40.toString());
+          ODataServiceVersion.V40.toString(),
+          ODataServiceVersion.V401.toString());
     }
   }
 

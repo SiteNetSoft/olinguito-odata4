@@ -18,6 +18,7 @@
  *
  * Copyright 2026 SiteNetSoft - OLINGO-1314: Updated version error tests for sanitized messages
  * Copyright 2026 SiteNetSoft - request path review: reworded unsupported-version message
+ * Copyright 2026 SiteNetSoft - Final review: version message names 4.0 and 4.01
  */
 package org.sitenetsoft.olinguito.fit.tecsvc.http;
 
@@ -56,7 +57,7 @@ public class ODataVersionConformanceITCase extends AbstractBaseTestITCase {
     assertEquals("4.0", connection.getHeaderField(HttpHeader.ODATA_VERSION));
 
     final String content = readBody(connection);
-    assertTrue(content.contains("Only OData version '4.0' is supported."));
+    assertTrue(content.contains("Only OData versions '4.0' and '4.01' are supported."));
     assertFalse(content.contains("3.0"));
   }
 
@@ -73,7 +74,7 @@ public class ODataVersionConformanceITCase extends AbstractBaseTestITCase {
     assertEquals("4.0", connection.getHeaderField(HttpHeader.ODATA_VERSION));
 
     final String content = readBody(connection);
-    assertTrue(content.contains("Only OData version '4.0' is supported."));
+    assertTrue(content.contains("Only OData versions '4.0' and '4.01' are supported."));
     assertFalse(content.contains("5.0"));
   }
 
@@ -90,7 +91,7 @@ public class ODataVersionConformanceITCase extends AbstractBaseTestITCase {
     assertEquals("4.0", connection.getHeaderField(HttpHeader.ODATA_VERSION));
 
     final String content = readBody(connection);
-    assertTrue(content.contains("Only OData version '4.0' is supported."));
+    assertTrue(content.contains("Only OData versions '4.0' and '4.01' are supported."));
     assertFalse(content.contains("3.0"));
   }
   
@@ -177,7 +178,7 @@ public class ODataVersionConformanceITCase extends AbstractBaseTestITCase {
     assertEquals("4.0", connection.getHeaderField(HttpHeader.ODATA_VERSION));
 
     final String content = readBody(connection);
-    assertTrue(content.contains("Only OData version '4.0' is supported."));
+    assertTrue(content.contains("Only OData versions '4.0' and '4.01' are supported."));
     assertFalse(content.contains("5.0"));
   }
 

@@ -103,9 +103,9 @@
     <maven.plugin.api.version>3.9.9</maven.plugin.api.version>
     <maven.plugin.tools.version>3.13.1</maven.plugin.tools.version>
     <maven.bundle.plugin.version>5.1.9</maven.bundle.plugin.version>
-    <hc.client5.version>5.6.3</hc.client5.version>
-    <hc.core5.version>5.4.3</hc.core5.version>
-    <okhttp.version>5.4.0</okhttp.version>
+    <hc.client5.version>5.6.6</hc.client5.version>
+    <hc.core5.version>5.4.4</hc.core5.version>
+    <okhttp.version>5.5.1</okhttp.version>
     <jackson.version>2.23.1</jackson.version>
     <jackson-annotations.version>2.23</jackson-annotations.version>
     <jackson-databind.version>${jackson.version}</jackson-databind.version>
@@ -748,6 +748,9 @@
         <artifactId>dependency-check-maven</artifactId>
         <configuration>
           <skip>${dependency.check.skip}</skip>
+          <suppressionFiles>
+            <suppressionFile>${maven.multiModuleProjectDirectory}/dependency-check-suppressions.xml</suppressionFile>
+          </suppressionFiles>
         </configuration>
         <executions>
           <execution>
@@ -772,6 +775,7 @@
             <exclude>.gitignore</exclude>
             <exclude>.git/**</exclude>
             <exclude>bin/**</exclude>
+            <exclude>.mvn/**</exclude>
             <!-- Local, gitignored SDD planning scratch space (task briefs, review diffs); never
                  shipped, so not subject to license-header enforcement -->
             <exclude>.superpowers/sdd/**</exclude>

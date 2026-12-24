@@ -13,7 +13,7 @@ and `server-core-exceptions-i18n.properties`.
 
 Line numbers refer to the code before the fixes (commit `e416d5423`).
 
-Summary: 0 Critical, 7 Important (all fixed), 10 Minor (3 fixed, 7 deferred). I7, M3 and D8 and the
+Summary: 0 Critical, 7 Important (all fixed), 11 Minor (3 fixed, 8 deferred). I7, M3 and D8 and the
 second half of I2 were found in the first review round of these fixes.
 
 ## Findings

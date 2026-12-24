@@ -15,6 +15,7 @@
  *
  * Copyright 2026 SiteNetSoft - Named/multi-client support for Quarkus OData client extension
  * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): bearer origin binding tests
+ * Copyright 2026 SiteNetSoft - Final review: per-client authenticator test
  */
 package org.sitenetsoft.olinguito.client.adapter.quarkus.runtime;
 
@@ -250,6 +251,34 @@ class ODataClientRecorderTest {
         assertTrue(e.getMessage().contains("'billing'"), e.getMessage());
         assertTrue(e.getMessage().contains("quarkus.odata-client.billing.basic-auth.enabled"), e.getMessage());
         assertTrue(e.getMessage().contains("ODataClientAuthenticator"), e.getMessage());
+    }
+
+    @Test
+    void authenticatorThatDoesNotApplyLeavesABasicAuthClientAlone() {
+        ODataClientAuthenticator billingOnly = new ODataClientAuthenticator() {
+            @Override
+            public Optional<String> bearerToken(String clientName) {
+                return Optional.of("tok");
+            }
+
+            @Override
+            public boolean appliesTo(String clientName) {
+                return "billing".equals(clientName);
+            }
+        };
+        HttpClientFactory erp = assertDoesNotThrow(() -> ODataClientRecorder.buildHttpClientFactory(
+                "erp", new DefaultHttpClientFactory(), null, billingOnly,
+                clientConfig(Optional.empty(), true, Optional.empty())));
+        assertInstanceOf(BasicAuthHttpClientFactory.class, erp, "no bearer decorator on a client it does not apply to");
+
+        assertThrows(IllegalStateException.class, () -> ODataClientRecorder.buildHttpClientFactory(
+                "billing", new DefaultHttpClientFactory(), null, billingOnly,
+                clientConfig(Optional.empty(), true, Optional.empty())),
+                "an authenticator that applies to a basic-auth client still fails");
+        HttpClientFactory billing = ODataClientRecorder.buildHttpClientFactory(
+                "billing", new DefaultHttpClientFactory(), new RecordingFactory(), billingOnly,
+                clientConfig(Optional.empty(), false, Optional.empty()));
+        assertEquals("Bearer tok", authorizationSentTo(billing, "https://billing.example.com/odata"));
     }
 
     @Test
