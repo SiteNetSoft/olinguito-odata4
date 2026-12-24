@@ -18,6 +18,8 @@
  *
  * Copyright 2026 SiteNetSoft - Tier 5 Wave 1 Task 6: map INVALID_QUERY_BODY_CONTENT_TYPE to
  * HTTP 415 (Unsupported Media Type) for OData 4.01 POST /$query (URL Conventions section 4.17)
+ * Copyright 2026 SiteNetSoft - request path review: an unexpected exception's own message never becomes the
+ * client-facing message of a 500
  */
 package org.sitenetsoft.olinguito.server.core;
 
@@ -37,6 +39,12 @@ import org.sitenetsoft.olinguito.server.core.uri.parser.UriParserSyntaxException
 import org.sitenetsoft.olinguito.server.core.uri.validator.UriValidationException;
 
 public class ODataExceptionHelper {
+
+  /**
+   * The client-facing message of a 500 caused by an unexpected exception. The exception's own text is
+   * internal detail: it stays attached to the {@link ODataServerError} for logging and is never sent.
+   */
+  public static final String INTERNAL_SERVER_ERROR_MESSAGE = "An internal server error occurred.";
 
   private ODataExceptionHelper() {
     // Private Constructor
@@ -155,11 +163,49 @@ public class ODataExceptionHelper {
     return serverError;
   }
 
+  /**
+   * Builds the error for an exception of any type. Library and application exceptions keep their
+   * translated or application-provided messages; any other exception is unexpected, so it is answered
+   * with 500 and the fixed {@link #INTERNAL_SERVER_ERROR_MESSAGE}. Its own message is internal detail
+   * and stays with the attached exception, for logging only.
+   *
+   * @param e the exception
+   * @return the server error to serialize
+   */
   public static ODataServerError createServerErrorObject(final Exception e) {
-    ODataServerError serverError = basicServerError(e);
-    serverError.setStatusCode(HttpStatusCode.INTERNAL_SERVER_ERROR.getStatusCode());
-    serverError.setLocale(Locale.ENGLISH);
-    return serverError;
+    if (e instanceof ODataApplicationException applicationException) {
+      return createServerErrorObject(applicationException);
+    }
+    if (e instanceof ODataLibraryException libraryException) {
+      return createLibraryServerErrorObject(libraryException);
+    }
+    return new ODataServerError()
+        .setException(e)
+        .setMessage(INTERNAL_SERVER_ERROR_MESSAGE)
+        .setStatusCode(HttpStatusCode.INTERNAL_SERVER_ERROR.getStatusCode())
+        .setLocale(Locale.ENGLISH);
+  }
+
+  /** Picks the most specific overload, in the order {@link ODataHandlerImpl} catches these types. */
+  private static ODataServerError createLibraryServerErrorObject(final ODataLibraryException e) {
+    if (e instanceof UriValidationException uriValidation) {
+      return createServerErrorObject(uriValidation, null);
+    } else if (e instanceof UriParserSemanticException semantic) {
+      return createServerErrorObject(semantic, null);
+    } else if (e instanceof UriParserSyntaxException syntax) {
+      return createServerErrorObject(syntax, null);
+    } else if (e instanceof UriParserException parser) {
+      return createServerErrorObject(parser, null);
+    } else if (e instanceof AcceptHeaderContentNegotiatorException acceptHeader) {
+      return createServerErrorObject(acceptHeader, null);
+    } else if (e instanceof ContentNegotiatorException negotiator) {
+      return createServerErrorObject(negotiator, null);
+    } else if (e instanceof ODataHandlerException handler) {
+      return createServerErrorObject(handler, null);
+    } else if (e instanceof PreconditionException precondition) {
+      return createServerErrorObject(precondition, null);
+    }
+    return createServerErrorObject(e, null);
   }
 
   private static ODataServerError basicServerError(final Exception e) {

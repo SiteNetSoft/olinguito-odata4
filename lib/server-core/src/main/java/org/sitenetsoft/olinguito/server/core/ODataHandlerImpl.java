@@ -38,6 +38,10 @@
  * the OData-Version header, and an application/* Accept media range also asks for the wrapped
  * application/http result shape ([OData-Protocol] section 11.6)
  * Copyright 2026 SiteNetSoft - Materialize a streamed async result body for the wrapped shape
+ * Copyright 2026 SiteNetSoft - request path review: a 500 from an unexpected exception carries a fixed
+ * message and its cause is logged; a non-numeric OData-Version or OData-MaxVersion is a 400; the error
+ * format comes from the failing request only (the handler may be shared between threads); a 405 carries
+ * an Allow header; a failing error-format negotiation still yields an error response
  */
 package org.sitenetsoft.olinguito.server.core;
 
@@ -50,6 +54,8 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.StringJoiner;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.sitenetsoft.olinguito.commons.api.edm.constants.ODataServiceVersion;
 import org.sitenetsoft.olinguito.commons.api.ex.ODataRuntimeException;
@@ -101,6 +107,8 @@ public class ODataHandlerImpl implements ODataHandler {
   /** OData 4.01 URL Conventions, section 4.17: the path suffix identifying a $query request. */
   private static final String QUERY_PATH_SEGMENT = "/$query";
 
+  private static final System.Logger LOG = System.getLogger(ODataHandlerImpl.class.getName());
+
   private final OData odata;
   private final ServiceMetadata serviceMetadata;
   private final List<Processor> processors = new LinkedList<>();
@@ -126,7 +134,8 @@ public class ODataHandlerImpl implements ODataHandler {
   public ODataResponse process(final ODataRequest request) {
     final ODataResponse response = new ODataResponse();
     final int responseHandle = debugger.startRuntimeMeasurement("ODataHandler", "process");
-    processCatching(request, response, () -> processInternal(request, response));
+    final AtomicReference<UriInfo> parsedUriInfo = new AtomicReference<>();
+    processCatching(request, response, parsedUriInfo, () -> processInternal(request, response, parsedUriInfo));
     debugger.stopRuntimeMeasurement(responseHandle);
     return response;
   }
@@ -138,49 +147,51 @@ public class ODataHandlerImpl implements ODataHandler {
    *
    * @param request the request being processed, used to negotiate the error representation
    * @param response the response the outcome is written to, returned for convenience
+   * @param parsedUriInfo holds this request's parsed URI once parsing succeeded, so the error
+   * representation follows this request's <code>$format</code> and never another request's
    * @param body the processing attempt to run
    * @return the same <code>response</code> instance that was passed in
    */
   ODataResponse processCatching(final ODataRequest request, final ODataResponse response,
-      final ThrowingProcess body) {
+      final AtomicReference<UriInfo> parsedUriInfo, final ThrowingProcess body) {
     try {
       body.run();
     } catch (final UriValidationException e) {
       ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(e, null);
-      handleException(request, response, serverError, e);
+      handleException(request, response, serverError, e, parsedUriInfo.get());
     } catch (final UriParserSemanticException e) {
       ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(e, null);
-      handleException(request, response, serverError, e);
+      handleException(request, response, serverError, e, parsedUriInfo.get());
     } catch (final UriParserSyntaxException e) {
       ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(e, null);
-      handleException(request, response, serverError, e);
+      handleException(request, response, serverError, e, parsedUriInfo.get());
     } catch (final UriParserException e) {
       ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(e, null);
-      handleException(request, response, serverError, e);
+      handleException(request, response, serverError, e, parsedUriInfo.get());
     } catch (AcceptHeaderContentNegotiatorException e) {
       ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(e, null);
-      handleException(request, response, serverError, e);
+      handleException(request, response, serverError, e, parsedUriInfo.get());
     } catch (ContentNegotiatorException e) {
       ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(e, null);
-      handleException(request, response, serverError, e);
+      handleException(request, response, serverError, e, parsedUriInfo.get());
     } catch (SerializerException e) {
       ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(e, null);
-      handleException(request, response, serverError, e);
+      handleException(request, response, serverError, e, parsedUriInfo.get());
     } catch (DeserializerException e) {
       ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(e, null);
-      handleException(request, response, serverError, e);
+      handleException(request, response, serverError, e, parsedUriInfo.get());
     } catch (PreconditionException e) {
       ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(e, null);
-      handleException(request, response, serverError, e);
+      handleException(request, response, serverError, e, parsedUriInfo.get());
     } catch (ODataHandlerException e) {
       ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(e, null);
-      handleException(request, response, serverError, e);
+      handleException(request, response, serverError, e, parsedUriInfo.get());
     } catch (ODataApplicationException e) {
       ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(e);
-      handleException(request, response, serverError, e);
+      handleException(request, response, serverError, e, parsedUriInfo.get());
     } catch (Exception e) {
       ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(e);
-      handleException(request, response, serverError, e);
+      handleException(request, response, serverError, e, parsedUriInfo.get());
     }
     return response;
   }
@@ -190,8 +201,8 @@ public class ODataHandlerImpl implements ODataHandler {
     void run() throws ODataApplicationException, ODataLibraryException;
   }
 
-  private void processInternal(final ODataRequest request, final ODataResponse response)
-      throws ODataApplicationException, ODataLibraryException {
+  private void processInternal(final ODataRequest request, final ODataResponse response,
+      final AtomicReference<UriInfo> parsedUriInfo) throws ODataApplicationException, ODataLibraryException {
     final int measurementHandle = debugger.startRuntimeMeasurement("ODataHandler", "processInternal");
 
     // [OData-Protocol] section 11.6 requires only that "the status monitor resource URL MUST differ
@@ -219,6 +230,7 @@ public class ODataHandlerImpl implements ODataHandler {
       localUriInfo = new Parser(serviceMetadata.getEdm(), odata)
           .setKeyAsSegment(keyAsSegment)
           .parseUri(request.getRawODataPath(), request.getRawQueryPath(), null, request.getRawBaseUri());
+      parsedUriInfo.set(localUriInfo);
       this.uriInfo = localUriInfo;
     } catch (final ODataLibraryException e) {
       debugger.stopRuntimeMeasurement(measurementUriParser);
@@ -452,7 +464,7 @@ public class ODataHandlerImpl implements ODataHandler {
       // The deferred result is a complete OData response in its own right, so it carries the
       // OData-Version header a synchronously dispatched response would have carried.
       asyncResponse.setHeader(HttpHeader.ODATA_VERSION, ODataServiceVersion.V40.toString());
-      return processCatching(detached, asyncResponse,
+      return processCatching(detached, asyncResponse, new AtomicReference<>(localUriInfo),
           () -> new ODataDispatcher(localUriInfo, this).dispatch(detached, asyncResponse));
     });
     response.setStatusCode(HttpStatusCode.ACCEPTED.getStatusCode());
@@ -526,10 +538,25 @@ public class ODataHandlerImpl implements ODataHandler {
     }
   }
 
+  /**
+   * Writes the error response for an exception raised outside {@link #process(ODataRequest)}. The
+   * error representation is negotiated from the request's raw query and headers alone.
+   *
+   * @param request the failing request
+   * @param response the response to write the error to
+   * @param serverError the error to serialize
+   * @param exception the exception that caused it
+   */
   public void handleException(final ODataRequest request, final ODataResponse response,
       final ODataServerError serverError, final Exception exception) {
+    handleException(request, response, serverError, exception, null);
+  }
+
+  private void handleException(final ODataRequest request, final ODataResponse response,
+      final ODataServerError serverError, final Exception exception, final UriInfo requestUriInfo) {
     final int measurementHandle = debugger.startRuntimeMeasurement("ODataHandler", "handleException");
     lastThrownException = exception;
+    logError(serverError, exception);
     ErrorProcessor exceptionProcessor;
     try {
       exceptionProcessor = selectProcessor(ErrorProcessor.class);
@@ -539,18 +566,46 @@ public class ODataHandlerImpl implements ODataHandler {
     }
     ContentType requestedContentType;
     try {
-      final FormatOption formatOption = getFormatOption(request, uriInfo);
+      final FormatOption formatOption = getFormatOption(request, requestUriInfo);
       requestedContentType = ContentNegotiator.doContentNegotiation(formatOption, request,
           getCustomContentTypeSupport(), RepresentationType.ERROR);
-    } catch (final AcceptHeaderContentNegotiatorException e) {
-      requestedContentType = ContentType.JSON;
-    } catch (final ContentNegotiatorException e) {
+    } catch (final ContentNegotiatorException | RuntimeException e) {
+      // The error must still be answered when the request's own format or Accept value is unusable.
       requestedContentType = ContentType.JSON;
     }
     final int measurementError = debugger.startRuntimeMeasurement("ErrorProcessor", "processError");
     exceptionProcessor.processError(request, response, serverError, requestedContentType);
+    addAllowHeader(response, exception);
     debugger.stopRuntimeMeasurement(measurementError);
     debugger.stopRuntimeMeasurement(measurementHandle);
+  }
+
+  /**
+   * A server-side failure is logged with its cause, because its response carries no detail. Client
+   * errors and 501 Not Implemented (an answer about capabilities, which a client can ask for at will)
+   * are not logged above DEBUG.
+   */
+  private static void logError(final ODataServerError serverError, final Exception exception) {
+    final int status = serverError.getStatusCode();
+    if (status >= HttpStatusCode.INTERNAL_SERVER_ERROR.getStatusCode()
+        && status != HttpStatusCode.NOT_IMPLEMENTED.getStatusCode()) {
+      LOG.log(System.Logger.Level.ERROR, "OData request failed with status " + serverError.getStatusCode(),
+          exception);
+    } else if (LOG.isLoggable(System.Logger.Level.DEBUG)) {
+      LOG.log(System.Logger.Level.DEBUG, "OData request rejected with status " + serverError.getStatusCode(),
+          exception);
+    }
+  }
+
+  /** RFC 9110 section 15.5.6: a 405 response MUST carry an Allow header. */
+  private static void addAllowHeader(final ODataResponse response, final Exception exception) {
+    if (response.getStatusCode() == HttpStatusCode.METHOD_NOT_ALLOWED.getStatusCode()
+        && exception instanceof ODataHandlerException handlerException
+        && !handlerException.getAllowedMethods().isEmpty()) {
+      final StringJoiner allow = new StringJoiner(", ");
+      handlerException.getAllowedMethods().forEach(method -> allow.add(method.name()));
+      response.setHeader(HttpHeader.ALLOW, allow.toString());
+    }
   }
 
   /**
@@ -615,7 +670,8 @@ public class ODataHandlerImpl implements ODataHandler {
     final HttpMethod method = request.getMethod();
     if (method != HttpMethod.POST) {
       throw new ODataHandlerException("HTTP method " + method + " is not allowed for a $query path.",
-          ODataHandlerException.MessageKeys.HTTP_METHOD_NOT_ALLOWED, method == null ? "null" : method.toString());
+          ODataHandlerException.MessageKeys.HTTP_METHOD_NOT_ALLOWED, method == null ? "null" : method.toString())
+          .setAllowedMethods(HttpMethod.POST);
     }
 
     final String contentTypeHeader = request.getHeader(HttpHeader.CONTENT_TYPE);
@@ -704,18 +760,20 @@ public class ODataHandlerImpl implements ODataHandler {
 
   private void validateODataVersion(final ODataRequest request) throws ODataHandlerException {
     final String odataVersion = request.getHeader(HttpHeader.ODATA_VERSION);
-   if (odataVersion != null && !ODataServiceVersion.isValidODataVersion(odataVersion)) {
+    final String maxVersion = request.getHeader(HttpHeader.ODATA_MAX_VERSION);
+    boolean valid;
+    try {
+      valid = (odataVersion == null || ODataServiceVersion.isValidODataVersion(odataVersion))
+          && (maxVersion == null || ODataServiceVersion.isValidMaxODataVersion(maxVersion));
+    } catch (final NumberFormatException e) {
+      // a version that is not a number is a malformed header, not a server failure
+      valid = false;
+    }
+    if (!valid) {
       throw new ODataHandlerException("ODataVersion not supported.",
           ODataHandlerException.MessageKeys.ODATA_VERSION_NOT_SUPPORTED,
           ODataServiceVersion.V40.toString());
     }
-
-    final String maxVersion = request.getHeader(HttpHeader.ODATA_MAX_VERSION);
-    if (maxVersion != null && !ODataServiceVersion.isValidMaxODataVersion(maxVersion)) {
-        throw new ODataHandlerException("ODataVersion not supported.",
-            ODataHandlerException.MessageKeys.ODATA_VERSION_NOT_SUPPORTED,
-            ODataServiceVersion.V40.toString());
-      }
   }
 
   <T extends Processor> T selectProcessor(final Class<T> cls) throws ODataHandlerException {

@@ -34,6 +34,8 @@
  * flag reaching the URI parser (OData 4.01, URL Conventions section 4.3.6)
  * Copyright 2026 SiteNetSoft - Tier 5 Wave 1 follow-up Task 7: pin the /$query trailing-slash edge
  * (a literal trailing slash is not the /$query segment and must reach the URI parser's 400)
+ * Copyright 2026 SiteNetSoft - request path review: no header echo, masked and logged 500s, version and
+ * Accept parsing faults are 400s, $entity self-reference, per-request error format, Allow on 405
  */
 package org.sitenetsoft.olinguito.server.core;
 
@@ -61,6 +63,12 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import org.sitenetsoft.olinguito.commons.api.edm.EdmBindingTarget;
 import org.sitenetsoft.olinguito.commons.api.edm.FullQualifiedName;
@@ -2022,5 +2030,237 @@ class ODataHandlerImplTest {
     request.setRawODataPath(path);
     request.addHeader(HttpHeader.CONTENT_TYPE, Collections.singletonList(ContentType.JSON.toContentTypeString()));
     return request;
+  }
+
+  // Request path review (2026-12-16): hostile requests must not reflect header values, must not turn
+  // client faults into 500s, and an unexpected failure must yield a fixed message with its cause logged.
+
+  private static final String ECHO_MARKER = "echo4711";
+
+  private static String bodyOf(final ODataResponse response) throws Exception {
+    assertNotNull(response.getContent());
+    return new String(response.getContent().readAllBytes(), StandardCharsets.UTF_8);
+  }
+
+  private ODataResponse dispatchWithHeader(final HttpMethod method, final String path, final String query,
+      final String name, final String value, final Processor processor) throws Exception {
+    final Map<String, String> headers = new HashMap<>();
+    headers.put(name, value);
+    if (!HttpHeader.CONTENT_TYPE.equals(name)) {
+      headers.put(HttpHeader.CONTENT_TYPE, ContentType.JSON.toContentTypeString());
+    }
+    final ODataResponse response = dispatchToValidateHeaders(method, path, query, headers, processor);
+    assertNotNull(response);
+    return response;
+  }
+
+  @Test
+  void unexpectedExceptionMessageIsNotInTheBodyAndIsLogged() throws Exception {
+    final EntityCollectionProcessor processor = mock(EntityCollectionProcessor.class);
+    final IllegalStateException failure = new IllegalStateException("internal detail " + ECHO_MARKER);
+    doThrow(failure).when(processor).readEntityCollection(
+        any(ODataRequest.class), any(ODataResponse.class), any(UriInfo.class), any(ContentType.class));
+
+    final Logger logger = Logger.getLogger(ODataHandlerImpl.class.getName());
+    final List<LogRecord> records = new CopyOnWriteArrayList<>();
+    final Handler capture = new Handler() {
+      @Override
+      public void publish(final LogRecord logRecord) {
+        records.add(logRecord);
+      }
+
+      @Override
+      public void flush() {
+        // nothing buffered
+      }
+
+      @Override
+      public void close() {
+        // nothing to release
+      }
+    };
+    logger.addHandler(capture);
+    final ODataResponse response;
+    try {
+      response = dispatch(HttpMethod.GET, "ESAllPrim", processor);
+    } finally {
+      logger.removeHandler(capture);
+    }
+
+    assertEquals(HttpStatusCode.INTERNAL_SERVER_ERROR.getStatusCode(), response.getStatusCode());
+    final String body = bodyOf(response);
+    assertFalse(body.contains(ECHO_MARKER), body);
+    assertTrue(body.contains(ODataExceptionHelper.INTERNAL_SERVER_ERROR_MESSAGE), body);
+    assertTrue(records.stream().anyMatch(r -> r.getLevel() == Level.SEVERE && r.getThrown() == failure),
+        "the cause of a 500 must be logged at ERROR with its throwable");
+  }
+
+  @Test
+  void nonNumericODataVersionIsBadRequestWithoutEcho() throws Exception {
+    final ODataResponse response = dispatchWithHeader(HttpMethod.GET, "ESAllPrim", null,
+        HttpHeader.ODATA_VERSION, ECHO_MARKER, mock(EntityCollectionProcessor.class));
+    assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), response.getStatusCode());
+    assertFalse(bodyOf(response).contains(ECHO_MARKER));
+  }
+
+  @Test
+  void nonNumericODataMaxVersionIsBadRequestWithoutEcho() throws Exception {
+    final ODataResponse response = dispatchWithHeader(HttpMethod.GET, "ESAllPrim", null,
+        HttpHeader.ODATA_MAX_VERSION, "4.x" + ECHO_MARKER, mock(EntityCollectionProcessor.class));
+    assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), response.getStatusCode());
+    assertFalse(bodyOf(response).contains(ECHO_MARKER));
+  }
+
+  @Test
+  void unsupportedAcceptHeaderIsNotEchoed() throws Exception {
+    final ODataResponse response = dispatchWithHeader(HttpMethod.GET, "ESAllPrim", null,
+        HttpHeader.ACCEPT, "text/" + ECHO_MARKER, mock(EntityCollectionProcessor.class));
+    assertEquals(HttpStatusCode.NOT_ACCEPTABLE.getStatusCode(), response.getStatusCode());
+    assertFalse(bodyOf(response).contains(ECHO_MARKER));
+  }
+
+  @Test
+  void malformedAcceptHeaderIsNotEchoed() throws Exception {
+    final ODataResponse response = dispatchWithHeader(HttpMethod.GET, "ESAllPrim", null,
+        HttpHeader.ACCEPT, "application/json;q=" + ECHO_MARKER, mock(EntityCollectionProcessor.class));
+    assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), response.getStatusCode());
+    assertFalse(bodyOf(response).contains(ECHO_MARKER));
+  }
+
+  @Test
+  void acceptHeaderCharsetIsNotEchoed() throws Exception {
+    final ODataResponse response = dispatchWithHeader(HttpMethod.GET, "ESAllPrim", null,
+        HttpHeader.ACCEPT, "application/json;charset=" + ECHO_MARKER, mock(EntityCollectionProcessor.class));
+    assertEquals(HttpStatusCode.NOT_ACCEPTABLE.getStatusCode(), response.getStatusCode());
+    assertFalse(bodyOf(response).contains(ECHO_MARKER));
+  }
+
+  @Test
+  void acceptCharsetHeaderIsNotEchoed() throws Exception {
+    ODataResponse response = dispatchWithHeader(HttpMethod.GET, "ESAllPrim", null,
+        HttpHeader.ACCEPT_CHARSET, ECHO_MARKER, mock(EntityCollectionProcessor.class));
+    assertEquals(HttpStatusCode.NOT_ACCEPTABLE.getStatusCode(), response.getStatusCode());
+    assertFalse(bodyOf(response).contains(ECHO_MARKER));
+
+    response = dispatchWithHeader(HttpMethod.GET, "ESAllPrim", null,
+        HttpHeader.ACCEPT_CHARSET, "utf-8;" + ECHO_MARKER + "=1", mock(EntityCollectionProcessor.class));
+    assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), response.getStatusCode());
+    assertFalse(bodyOf(response).contains(ECHO_MARKER));
+  }
+
+  @Test
+  void formatOptionIsNotEchoed() throws Exception {
+    ODataResponse response = dispatch(HttpMethod.GET, "ESAllPrim", "$format=text/" + ECHO_MARKER, null, null,
+        mock(EntityCollectionProcessor.class));
+    assertEquals(HttpStatusCode.NOT_ACCEPTABLE.getStatusCode(), response.getStatusCode());
+    assertFalse(bodyOf(response).contains(ECHO_MARKER));
+
+    response = dispatch(HttpMethod.GET, "ESAllPrim", "$format=application/json;" + ECHO_MARKER + "=1",
+        null, null, mock(EntityCollectionProcessor.class));
+    assertEquals(HttpStatusCode.NOT_ACCEPTABLE.getStatusCode(), response.getStatusCode());
+    assertFalse(bodyOf(response).contains(ECHO_MARKER));
+  }
+
+  @Test
+  void requestContentTypeIsNotEchoed() throws Exception {
+    final EntityProcessor processor = mock(EntityProcessor.class);
+    ODataResponse response = dispatchWithHeader(HttpMethod.POST, "ESAllPrim", null,
+        HttpHeader.CONTENT_TYPE, "text/" + ECHO_MARKER, processor);
+    assertEquals(HttpStatusCode.NOT_ACCEPTABLE.getStatusCode(), response.getStatusCode());
+    assertFalse(bodyOf(response).contains(ECHO_MARKER));
+
+    response = dispatchWithHeader(HttpMethod.POST, "ESAllPrim", null,
+        HttpHeader.CONTENT_TYPE, ECHO_MARKER, processor);
+    assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), response.getStatusCode());
+    assertFalse(bodyOf(response).contains(ECHO_MARKER));
+    verifyNoInteractions(processor);
+  }
+
+  @Test
+  void acceptHeaderOfOnlySeparatorsIsBadRequest() throws Exception {
+    final ODataResponse response = dispatchWithHeader(HttpMethod.GET, "ESAllPrim", null,
+        HttpHeader.ACCEPT, ",", mock(EntityCollectionProcessor.class));
+    assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), response.getStatusCode());
+  }
+
+  @Test
+  void entityIdReferringToEntityIdIsBadRequest() throws Exception {
+    final EntityProcessor processor = mock(EntityProcessor.class);
+    ODataResponse response = dispatch(HttpMethod.GET, "$entity", "$id=$entity", null, null, processor);
+    assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), response.getStatusCode());
+
+    // percent-encoded twice: decoded once as the option value and once more as the inner path
+    response = dispatch(HttpMethod.GET, "$entity", "$id=%2524entity", null, null, processor);
+    assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), response.getStatusCode());
+    verifyNoInteractions(processor);
+  }
+
+  @Test
+  void entityIdNotNamingAnEntityIsBadRequest() throws Exception {
+    final EntityProcessor processor = mock(EntityProcessor.class);
+    ODataResponse response = dispatch(HttpMethod.GET, "$entity", "$id=$metadata", null, null, processor);
+    assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), response.getStatusCode());
+
+    response = dispatch(HttpMethod.GET, "$entity", "$id=", null, null, processor);
+    assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), response.getStatusCode());
+    verifyNoInteractions(processor);
+  }
+
+  @Test
+  void errorFormatIsNotTakenFromAnEarlierRequest() throws Exception {
+    final OData odata = OData.newInstance();
+    final ODataHandlerImpl handler = new ODataHandlerImpl(odata,
+        odata.createServiceMetadata(new EdmTechProvider(), Collections.emptyList()),
+        new ServerCoreDebugger(odata));
+
+    // served by the DefaultProcessor, so the first request really succeeds with an XML $format
+    final ODataRequest xmlRequest = new ODataRequest();
+    xmlRequest.setMethod(HttpMethod.GET);
+    xmlRequest.setRawBaseUri(BASE_URI);
+    xmlRequest.setRawODataPath("$metadata");
+    xmlRequest.setRawQueryPath("$format=xml");
+    assertEquals(HttpStatusCode.OK.getStatusCode(), handler.process(xmlRequest).getStatusCode());
+
+    final ODataRequest failing = new ODataRequest();
+    failing.setMethod(HttpMethod.GET);
+    failing.setRawBaseUri(BASE_URI);
+    failing.setRawODataPath("NotFound");
+    final ODataResponse response = handler.process(failing);
+    assertEquals(HttpStatusCode.NOT_FOUND.getStatusCode(), response.getStatusCode());
+    assertEquals("application/json;odata.metadata=minimal", response.getHeader(HttpHeader.CONTENT_TYPE));
+  }
+
+  @Test
+  void methodNotAllowedCarriesAllowHeader() throws Exception {
+    assertEquals("GET, HEAD",
+        dispatch(HttpMethod.PUT, "$metadata", null).getHeader(HttpHeader.ALLOW));
+    assertEquals("POST",
+        dispatch(HttpMethod.GET, "$batch", null).getHeader(HttpHeader.ALLOW));
+    assertEquals("GET, POST",
+        dispatch(HttpMethod.DELETE, "ESAllPrim", mock(EntityCollectionProcessor.class))
+            .getHeader(HttpHeader.ALLOW));
+    assertEquals("GET, PUT, PATCH, DELETE",
+        dispatch(HttpMethod.POST, "ESAllPrim(0)", mock(EntityProcessor.class)).getHeader(HttpHeader.ALLOW));
+    assertEquals("GET, PUT, PATCH",
+        dispatch(HttpMethod.DELETE, "SI", mock(EntityProcessor.class)).getHeader(HttpHeader.ALLOW));
+    assertEquals("GET, PUT, PATCH, DELETE",
+        dispatch(HttpMethod.POST, "ESAllPrim(0)/PropertyString", mock(PrimitiveProcessor.class))
+            .getHeader(HttpHeader.ALLOW));
+    assertEquals("GET, HEAD, PUT, DELETE",
+        dispatch(HttpMethod.POST, "ESMedia(1)/$value", mock(MediaEntityProcessor.class))
+            .getHeader(HttpHeader.ALLOW));
+    assertEquals("POST",
+        dispatch(HttpMethod.GET, "ESAllPrim/$query", null).getHeader(HttpHeader.ALLOW));
+  }
+
+  @Test
+  void unparseableMediaContentTypeIsBadRequest() throws Exception {
+    final MediaEntityProcessor processor = mock(MediaEntityProcessor.class);
+    final ODataResponse response = dispatchWithHeader(HttpMethod.POST, "ESMedia", null,
+        HttpHeader.CONTENT_TYPE, ECHO_MARKER, processor);
+    // before the fix the processor was invoked with a null request format
+    verifyNoInteractions(processor);
+    assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), response.getStatusCode());
+    assertFalse(bodyOf(response).contains(ECHO_MARKER));
   }
 }

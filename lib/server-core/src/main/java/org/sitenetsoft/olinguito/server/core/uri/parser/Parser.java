@@ -22,6 +22,8 @@
  * Copyright 2026 SiteNetSoft - Tier 7 Task 2: route system query options spelled without the $ prefix
  * Copyright 2026 SiteNetSoft - Tier 8 Wave 4: parse the $compute system query option first
  * Copyright 2026 SiteNetSoft - Tier 5 Wave 3 Task 1: key-as-segment URL convention
+ * Copyright 2026 SiteNetSoft - request path review: an $entity $id must name an entity, never another
+ * $entity (unbounded recursion) or a service, metadata or batch resource
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser;
 
@@ -96,6 +98,8 @@ public class Parser {
   private final Edm edm;
   private final OData odata;
   private boolean keyAsSegment;
+  /** Set on the parser that resolves an <code>$entity</code> request's <code>$id</code>. */
+  private boolean resolvingEntityId;
 
   public Parser(final Edm edm, final OData odata) {
     this.edm = edm;
@@ -112,6 +116,23 @@ public class Parser {
   public Parser setKeyAsSegment(final boolean enabled) {
     keyAsSegment = enabled;
     return this;
+  }
+
+  /**
+   * Parses the resource path an <code>$entity</code> request's <code>$id</code> names. That path must
+   * identify an entity: a nested <code>$entity</code>, the service document, <code>$metadata</code>,
+   * <code>$batch</code> or any other non-resource path is rejected.
+   */
+  private UriInfoImpl parseEntityId(final String idOptionText, final String query, final String fragment,
+      final String baseUri) throws UriParserException, UriValidationException {
+    final Parser idParser = new Parser(edm, odata).setKeyAsSegment(keyAsSegment);
+    idParser.resolvingEntityId = true;
+    final UriInfoImpl idUriInfo = (UriInfoImpl) idParser.parseUri("/" + idOptionText, query, fragment, baseUri);
+    if (idUriInfo.getKind() != UriInfoKind.resource || idUriInfo.getUriResourceParts().isEmpty()) {
+      throw new UriParserSemanticException("$id must identify an entity.",
+          UriParserSemanticException.MessageKeys.ONLY_FOR_ENTITY_TYPES, "$entity");
+    }
+    return idUriInfo;
   }
 
   public UriInfo parseUri(final String path, final String query, final String fragment, String baseUri)
@@ -191,6 +212,11 @@ public class Parser {
       contextIsCollection = true;
 
     } else if ("$entity".equals(firstSegment)) {
+      if (resolvingEntityId) {
+        // "$entity?$id=$entity" would otherwise recurse until the stack overflows
+        throw new UriParserSemanticException("$id must not refer to $entity.",
+            UriParserSemanticException.MessageKeys.ONLY_FOR_ENTITY_TYPES, firstSegment);
+      }
       if (null != contextUriInfo.getIdOption()) {
         String idOptionText = contextUriInfo.getIdOption().getText();
         if (idOptionText.startsWith(HTTP)) {
@@ -213,16 +239,14 @@ public class Parser {
           String typeCastSegment = pathSegmentsDecoded.get(1);
           ensureLastSegment(typeCastSegment, 2, numberOfSegments);
           contextType = resourcePathParser.parseDollarEntityTypeCast(typeCastSegment);
-          contextUriInfo = (UriInfoImpl) new Parser(edm, odata).setKeyAsSegment(keyAsSegment).
-              parseUri("/" + idOptionText, query, fragment, baseUri);
+          contextUriInfo = parseEntityId(idOptionText, query, fragment, baseUri);
           contextUriInfo.setEntityTypeCast((EdmEntityType) contextType);
         } else if (numberOfSegments == 1) {
           /**
            * If url is of the form 
            * http://localhost:8080/odata-server-tecsvc/odata.svc/$entity?$id=ESAllPrim(32527)
            */
-          contextUriInfo = (UriInfoImpl) new Parser(edm, odata).setKeyAsSegment(keyAsSegment).
-                  parseUri("/" + idOptionText, query, fragment, baseUri);
+          contextUriInfo = parseEntityId(idOptionText, query, fragment, baseUri);
         }
         contextType = contextUriInfo.getEntityTypeCast();
         contextUriInfo.setKind(UriInfoKind.entityId);

@@ -17,12 +17,14 @@
  * under the License.
  *
  * Copyright 2026 SiteNetSoft - Reduced test method visibility
+ * Copyright 2026 SiteNetSoft - An Accept value of only separators is rejected as illegal
  */
 package org.sitenetsoft.olinguito.commons.api.format;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -294,4 +296,12 @@ class AcceptTypeTest {
     assertEquals("application", acceptType2.getType());
     assertEquals("*", acceptType2.getSubtype());
   }
- }
+
+  @Test
+  void onlySeparatorsIsIllegal() {
+    // "," splits into no values at all; that must be an IllegalArgumentException (a client fault),
+    // not an IndexOutOfBoundsException.
+    assertThrows(IllegalArgumentException.class, () -> AcceptType.create(","));
+    assertThrows(IllegalArgumentException.class, () -> AcceptType.create(",,,"));
+  }
+}

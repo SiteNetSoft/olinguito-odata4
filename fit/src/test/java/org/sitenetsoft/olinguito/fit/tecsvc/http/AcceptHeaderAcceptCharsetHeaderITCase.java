@@ -15,6 +15,9 @@
  * KIND, either express or implied. See the License for the
  * specific language governing permissions and limitations
  * under the License.
+ *
+ * Copyright 2026 SiteNetSoft - request path review: error messages no longer echo Accept, Accept-Charset
+ * or $format values
  */
 package org.sitenetsoft.olinguito.fit.tecsvc.http;
 
@@ -36,6 +39,7 @@ import java.nio.charset.Charset;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCase {
@@ -69,8 +73,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), connection.getResponseCode());
 
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The content-type range ' abc' is not supported as "
-        + "value of the Accept header."));
+    assertTrue(content.contains("The content-type range is not supported as value of the Accept header."));
+    assertFalse("the header value must not be echoed", content.contains("' abc'"));
   }
   
   @Test
@@ -85,8 +89,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.NOT_ACCEPTABLE.getStatusCode(), connection.getResponseCode());
 
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The content-type range 'application/xyz' is "
-        + "not supported as value of the Accept header."));
+    assertTrue(content.contains("The content-type range is not supported as value of the Accept header."));
+    assertFalse("the header value must not be echoed", content.contains("application/xyz"));
   }
   
   @Test
@@ -125,8 +129,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.NOT_ACCEPTABLE.getStatusCode(), connection.getResponseCode());
     
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The charset specified in Accept charset header "
-        + "'US-ASCII' is not supported."));
+    assertTrue(content.contains("The charset specified in the Accept-Charset header is not supported."));
+    assertFalse("the header value must not be echoed", content.contains("US-ASCII"));
   }
   
   @Test
@@ -141,7 +145,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.NOT_ACCEPTABLE.getStatusCode(), connection.getResponseCode());
     
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The charset specified in Accept charset header 'abc' is not supported."));
+    assertTrue(content.contains("The charset specified in the Accept-Charset header is not supported."));
+    assertFalse("the header value must not be echoed", content.contains("'abc'"));
   }
   
   @Test
@@ -181,8 +186,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.NOT_ACCEPTABLE.getStatusCode(), connection.getResponseCode());
 
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The charset specified in Accept charset header "
-        + "'iso-8859-1' is not supported."));
+    assertTrue(content.contains("The charset specified in the Accept-Charset header is not supported."));
+    assertFalse("the header value must not be echoed", content.contains("iso-8859-1"));
   }
   
   @Test
@@ -220,8 +225,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.NOT_ACCEPTABLE.getStatusCode(), connection.getResponseCode());
 
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The charset specified in Accept charset header "
-        + "'iso-8859-1' is not supported."));
+    assertTrue(content.contains("The charset specified in the Accept-Charset header is not supported."));
+    assertFalse("the header value must not be echoed", content.contains("iso-8859-1"));
   }
   
   @Test
@@ -236,8 +241,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.NOT_ACCEPTABLE.getStatusCode(), connection.getResponseCode());
 
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The charset specified in Accept charset "
-        + "header 'abc' is not supported."));
+    assertTrue(content.contains("The charset specified in the Accept-Charset header is not supported."));
+    assertFalse("the header value must not be echoed", content.contains("'abc'"));
   }
   
   @Test
@@ -322,7 +327,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), connection.getResponseCode());
 
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The content-type range ' abc' is not supported as value of the Accept header."));
+    assertTrue(content.contains("The content-type range is not supported as value of the Accept header."));
+    assertFalse("the header value must not be echoed", content.contains("' abc'"));
   }
   
   @Test
@@ -338,8 +344,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), connection.getResponseCode());
 
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The content-type range 'application/json;q=<1' is not "
-        + "supported as value of the Accept header."));
+    assertTrue(content.contains("The content-type range is not supported as value of the Accept header."));
+    assertFalse("the header value must not be echoed", content.contains("q=<1"));
   }
   
   @Test
@@ -355,8 +361,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), connection.getResponseCode());
 
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The charset specified in Accept header "
-        + "'application/json;charset=utf<8' is not supported."));
+    assertTrue(content.contains("The charset specified in the Accept header is not supported."));
+    assertFalse("the header value must not be echoed", content.contains("utf<8"));
   }
   
   @Test
@@ -371,8 +377,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.NOT_ACCEPTABLE.getStatusCode(), connection.getResponseCode());
 
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The content-type range 'application/json;abc=xyz' is not "
-        + "supported as value of the Accept header."));
+    assertTrue(content.contains("The content-type range is not supported as value of the Accept header."));
+    assertFalse("the header value must not be echoed", content.contains("abc=xyz"));
   }
   
   @Test
@@ -386,7 +392,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.NOT_ACCEPTABLE.getStatusCode(), connection.getResponseCode());
 
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The $format option 'application/json;charset=abc' is not supported."));
+    assertTrue(content.contains("The $format option is not supported."));
+    assertFalse("the header value must not be echoed", content.contains("charset=abc"));
   }
   
   @Test
@@ -400,7 +407,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.NOT_ACCEPTABLE.getStatusCode(), connection.getResponseCode());
 
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The $format option 'application/json;abc=xyz' is not supported."));
+    assertTrue(content.contains("The $format option is not supported."));
+    assertFalse("the header value must not be echoed", content.contains("abc=xyz"));
   }
   
   @Test
@@ -415,7 +423,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), connection.getResponseCode());
 
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The Accept charset header 'utf-8;abc=xyz' is not supported."));
+    assertTrue(content.contains("The Accept-Charset header is not supported."));
+    assertFalse("the header value must not be echoed", content.contains("abc=xyz"));
   }
   
   @Test
@@ -430,7 +439,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), connection.getResponseCode());
 
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The Accept charset header 'utf<8' is not supported."));
+    assertTrue(content.contains("The Accept-Charset header is not supported."));
+    assertFalse("the header value must not be echoed", content.contains("utf<8"));
   }
   
   @Test
@@ -445,7 +455,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), connection.getResponseCode());
 
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The Accept charset header 'utf<8' is not supported."));
+    assertTrue(content.contains("The Accept-Charset header is not supported."));
+    assertFalse("the header value must not be echoed", content.contains("utf<8"));
   }
   
   @Test
@@ -460,7 +471,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), connection.getResponseCode());
 
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The Accept charset header 'utf-8;q=<' is not supported."));
+    assertTrue(content.contains("The Accept-Charset header is not supported."));
+    assertFalse("the header value must not be echoed", content.contains("q=<"));
   }
   
   @Test
@@ -475,7 +487,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), connection.getResponseCode());
 
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The Accept charset header 'utf-8;q=<' is not supported."));
+    assertTrue(content.contains("The Accept-Charset header is not supported."));
+    assertFalse("the header value must not be echoed", content.contains("q=<"));
   }
   
   @Test
@@ -490,7 +503,8 @@ public class AcceptHeaderAcceptCharsetHeaderITCase extends AbstractBaseTestITCas
     assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), connection.getResponseCode());
 
     final String content = new String(connection.getErrorStream().readAllBytes(), Charset.defaultCharset());
-    assertTrue(content.contains("The Accept charset header 'utf-8;abc=xyz' is not supported."));
+    assertTrue(content.contains("The Accept-Charset header is not supported."));
+    assertFalse("the header value must not be echoed", content.contains("abc=xyz"));
   }
   
   @Test

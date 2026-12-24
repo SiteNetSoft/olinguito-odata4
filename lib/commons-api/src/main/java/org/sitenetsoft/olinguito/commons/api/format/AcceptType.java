@@ -19,6 +19,7 @@
  * Copyright 2026 SiteNetSoft - Modernized Collections usage
  * Copyright 2026 SiteNetSoft - Removed unnecessary boxing and modernized length checks
  * Copyright 2026 SiteNetSoft - Port OLINGO-998: tolerate the JDK-default Accept header (bare '*' and 'q=.2')
+ * Copyright 2026 SiteNetSoft - An Accept value of only separators is an IllegalArgumentException
  */
 package org.sitenetsoft.olinguito.commons.api.format;
 
@@ -145,8 +146,12 @@ public final class AcceptType {
       }
     }
 
-    if (!exceptionList.isEmpty() || result.isEmpty()) {
+    if (!exceptionList.isEmpty()) {
       throw exceptionList.get(0);
+    }
+    if (result.isEmpty()) {
+      // e.g. "," - splitting leaves no media range at all
+      throw new IllegalArgumentException("No media range found in accept types.");
     }
     
     sort(result);

@@ -24,6 +24,8 @@
  * Copyright 2026 SiteNetSoft - Tier 5 Wave 2 Task 2: pass the outer $batch request's
  * $schemaversion to BatchHandler for batch-part inheritance
  * Copyright 2026 SiteNetSoft - Tier 7 Wave 2: enforce If-Match on reference writes
+ * Copyright 2026 SiteNetSoft - request path review: 405 carries Allow, Content-Type is not echoed, an
+ * unparseable media Content-Type is a 400
  */
 package org.sitenetsoft.olinguito.server.core;
 
@@ -350,8 +352,10 @@ public class ODataDispatcher {
       handler.selectProcessor(ReferenceProcessor.class)
           .deleteReference(request, response, uriInfo);
 
+    } else if (isCollection) {
+      throwMethodNotAllowed(httpMethod, HttpMethod.GET, HttpMethod.POST, HttpMethod.DELETE);
     } else {
-      throwMethodNotAllowed(httpMethod);
+      throwMethodNotAllowed(httpMethod, HttpMethod.GET, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE);
     }
   }
 
@@ -385,7 +389,7 @@ public class ODataDispatcher {
     } else if (method == HttpMethod.PUT && (isEntityOrNavigationMedia(resource) 
         || isSingletonMedia(resource))) {
       validatePreconditions(request, true);
-      final ContentType requestFormat = ContentType.parse(request.getHeader(HttpHeader.CONTENT_TYPE));
+      final ContentType requestFormat = parseMediaContentType(request.getHeader(HttpHeader.CONTENT_TYPE));
       final ContentType responseFormat = ContentNegotiator.doContentNegotiation(uriInfo.getFormatOption(),
           request, handler.getCustomContentTypeSupport(), RepresentationType.ENTITY);
       handler.selectProcessor(MediaEntityProcessor.class)
@@ -394,8 +398,12 @@ public class ODataDispatcher {
       validatePreconditions(request, true);
       handler.selectProcessor(MediaEntityProcessor.class)
           .deleteMediaEntity(request, response, uriInfo);
+    } else if (isEntityOrNavigationMedia(resource)) {
+      throwMethodNotAllowed(method, HttpMethod.GET, HttpMethod.HEAD, HttpMethod.PUT, HttpMethod.DELETE);
+    } else if (isSingletonMedia(resource)) {
+      throwMethodNotAllowed(method, HttpMethod.GET, HttpMethod.HEAD, HttpMethod.PUT);
     } else {
-      throwMethodNotAllowed(method);
+      throwMethodNotAllowed(method, HttpMethod.GET, HttpMethod.HEAD);
     }
   }
   
@@ -431,8 +439,10 @@ public class ODataDispatcher {
       validatePreconditions(request, false);
       handler.selectProcessor(PrimitiveValueProcessor.class)
           .deletePrimitiveValue(request, response, uriInfo);
+    } else if (resource instanceof UriResourceProperty) {
+      throwMethodNotAllowed(method, HttpMethod.GET, HttpMethod.PUT, HttpMethod.DELETE);
     } else {
-      throwMethodNotAllowed(method);
+      throwMethodNotAllowed(method, HttpMethod.GET);
     }
   }
   
@@ -477,7 +487,7 @@ public class ODataDispatcher {
             .deleteComplex(request, response, uriInfo);
       }
     } else {
-      throwMethodNotAllowed(method);
+      throwMethodNotAllowed(method, propertyMethods(isCollection));
     }
   }
 
@@ -506,7 +516,7 @@ public class ODataDispatcher {
       if (uriResource instanceof UriResourcePrimitiveProperty uriResPrimProp &&
     		  uriResPrimProp.getType()
     		  .getFullQualifiedName().getFullQualifiedNameAsString().equalsIgnoreCase(EDMSTREAM)) {
-    	 requestFormat = ContentType.parse(request.getHeader(HttpHeader.CONTENT_TYPE));
+    	 requestFormat = parseMediaContentType(request.getHeader(HttpHeader.CONTENT_TYPE));
       } else {
     	  requestFormat = getSupportedContentType(request.getHeader(HttpHeader.CONTENT_TYPE),
     	          representationType, true);
@@ -531,7 +541,7 @@ public class ODataDispatcher {
             .deletePrimitive(request, response, uriInfo);
       }
     } else {
-      throwMethodNotAllowed(method);
+      throwMethodNotAllowed(method, propertyMethods(isCollection));
     }
   }
 
@@ -584,8 +594,7 @@ public class ODataDispatcher {
           request, handler.getCustomContentTypeSupport(), RepresentationType.ENTITY);
       if (isMedia) {
         validatePreferHeader(request);
-        final ContentType requestFormat = ContentType.parse(
-            request.getHeader(HttpHeader.CONTENT_TYPE));
+        final ContentType requestFormat = parseMediaContentType(request.getHeader(HttpHeader.CONTENT_TYPE));
         handler.selectProcessor(MediaEntityProcessor.class)
             .createMediaEntity(request, response, uriInfo, requestFormat, responseFormat);
       } else {
@@ -617,8 +626,10 @@ public class ODataDispatcher {
               request, handler.getCustomContentTypeSupport(), RepresentationType.ENTITY);
           handler.selectProcessor(EntityProcessor.class)
               .updateEntity(request, response, uriInfo, requestFormat, responseFormat);
-        } else {
-      throwMethodNotAllowed(method);
+    } else if (uriInfo.getUriResourceParts().size() == 2) {
+      throwMethodNotAllowed(method, HttpMethod.GET, HttpMethod.POST, HttpMethod.PUT);
+    } else {
+      throwMethodNotAllowed(method, HttpMethod.GET, HttpMethod.POST);
     }
   }
 
@@ -682,8 +693,10 @@ public class ODataDispatcher {
           ((EntityProcessor) handler.selectProcessor(EntityProcessor.class))
           .deleteEntity(request, response, uriInfo);
         }
+      } else if (isSingleton) {
+        throwMethodNotAllowed(method, HttpMethod.GET, HttpMethod.PUT, HttpMethod.PATCH);
       } else {
-        throwMethodNotAllowed(method);
+        throwMethodNotAllowed(method, HttpMethod.GET, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE);
       }
     }
 
@@ -696,7 +709,7 @@ public class ODataDispatcher {
         && entitySet.getEntitySet()
             .getRelatedBindingTarget(
                 pathSegment.getSegmentValue()) instanceof EdmSingleton) {
-      throwMethodNotAllowed(method);
+      throwMethodNotAllowed(method, HttpMethod.GET, HttpMethod.PUT, HttpMethod.PATCH);
     }
   }
 
@@ -717,7 +730,7 @@ public class ODataDispatcher {
   private void checkMethod(final HttpMethod requestMethod, final HttpMethod allowedMethod)
       throws ODataHandlerException {
     if (requestMethod != allowedMethod) {
-      throwMethodNotAllowed(requestMethod);
+      throwMethodNotAllowed(requestMethod, allowedMethod);
     }
   }
 
@@ -730,12 +743,37 @@ public class ODataDispatcher {
       }
     }
     //request method does not match any allowed method
-    throwMethodNotAllowed(requestMethod);
+    throwMethodNotAllowed(requestMethod, allowedMethods);
   }
 
-  private void throwMethodNotAllowed(final HttpMethod httpMethod) throws ODataHandlerException {
+  private void throwMethodNotAllowed(final HttpMethod httpMethod, final HttpMethod... allowedMethods)
+      throws ODataHandlerException {
     throw new ODataHandlerException("HTTP method " + httpMethod + " is not allowed.",
-        ODataHandlerException.MessageKeys.HTTP_METHOD_NOT_ALLOWED, httpMethod.toString());
+        ODataHandlerException.MessageKeys.HTTP_METHOD_NOT_ALLOWED, String.valueOf(httpMethod))
+        .setAllowedMethods(allowedMethods);
+  }
+
+  /** The methods a primitive or complex property (or collection of them) supports. */
+  private static HttpMethod[] propertyMethods(final boolean isCollection) {
+    return isCollection
+        ? new HttpMethod[] { HttpMethod.GET, HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE }
+        : new HttpMethod[] { HttpMethod.GET, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE };
+  }
+
+  /**
+   * A media resource accepts any content type, so the header is only parsed, not negotiated. A header that
+   * is present but not a media type is a client error, not a <code>null</code> format for the processor.
+   */
+  private static ContentType parseMediaContentType(final String contentTypeHeader) throws ODataHandlerException {
+    if (contentTypeHeader == null) {
+      return null;
+    }
+    final ContentType contentType = ContentType.parse(contentTypeHeader);
+    if (contentType == null) {
+      throw new ODataHandlerException("Illegal content type.",
+          ODataHandlerException.MessageKeys.INVALID_CONTENT_TYPE);
+    }
+    return contentType;
   }
 
   private ContentType getSupportedContentType(final String contentTypeHeader,
@@ -753,7 +791,7 @@ public class ODataDispatcher {
       contentType = ContentType.create(contentTypeHeader);
     } catch (final IllegalArgumentException e) {
       throw new ODataHandlerException("Illegal content type.", e,
-          ODataHandlerException.MessageKeys.INVALID_CONTENT_TYPE, contentTypeHeader);
+          ODataHandlerException.MessageKeys.INVALID_CONTENT_TYPE);
     }
     ContentNegotiator.checkSupport(contentType, handler.getCustomContentTypeSupport(), representationType);
     return contentType;

@@ -17,6 +17,7 @@
  * under the License.
  *
  * Copyright 2026 SiteNetSoft - Reduced test method visibility
+ * Copyright 2026 SiteNetSoft - request path review: messages built from request headers do not echo them
  */
 package org.sitenetsoft.olinguito.server.core;
 
@@ -100,5 +101,45 @@ class TranslatedExceptionSubclassesTest {
       }
     }
     return count;
+  }
+
+  /**
+   * Messages whose parameters come from request headers (Accept, Accept-Charset, Content-Type,
+   * X-HTTP-Method) or from <code>$format</code> must not reflect those values into an error body.
+   */
+  @Test
+  void headerDerivedMessagesDoNotEchoTheirParameters() {
+    final String hostile = "<x-echo-4711>";
+    final ODataLibraryException[] exceptions = {
+        new ODataHandlerException("dev", ODataHandlerException.MessageKeys.AMBIGUOUS_XHTTP_METHOD, hostile, hostile),
+        new ODataHandlerException("dev", ODataHandlerException.MessageKeys.INVALID_HTTP_METHOD, hostile),
+        new ODataHandlerException("dev", ODataHandlerException.MessageKeys.UNSUPPORTED_CONTENT_TYPE, hostile),
+        new ODataHandlerException("dev", ODataHandlerException.MessageKeys.INVALID_CONTENT_TYPE, hostile),
+        new ContentNegotiatorException("dev", ContentNegotiatorException.MessageKeys.UNSUPPORTED_ACCEPT_TYPES,
+            hostile),
+        new ContentNegotiatorException("dev", ContentNegotiatorException.MessageKeys.UNSUPPORTED_CONTENT_TYPE,
+            hostile),
+        new ContentNegotiatorException("dev", ContentNegotiatorException.MessageKeys.UNSUPPORTED_FORMAT_OPTION,
+            hostile),
+        new ContentNegotiatorException("dev", ContentNegotiatorException.MessageKeys.UNSUPPORTED_ACCEPT_CHARSET,
+            hostile),
+        new ContentNegotiatorException("dev",
+            ContentNegotiatorException.MessageKeys.UNSUPPORTED_ACCEPT_HEADER_CHARSET, hostile),
+        new AcceptHeaderContentNegotiatorException("dev",
+            AcceptHeaderContentNegotiatorException.MessageKeys.UNSUPPORTED_ACCEPT_TYPES, hostile),
+        new AcceptHeaderContentNegotiatorException("dev",
+            AcceptHeaderContentNegotiatorException.MessageKeys.UNSUPPORTED_FORMAT_OPTION, hostile),
+        new AcceptHeaderContentNegotiatorException("dev",
+            AcceptHeaderContentNegotiatorException.MessageKeys.UNSUPPORTED_ACCEPT_CHARSET_HEADER_OPTIONS, hostile),
+        new AcceptHeaderContentNegotiatorException("dev",
+            AcceptHeaderContentNegotiatorException.MessageKeys.UNSUPPORTED_ACCEPT_HEADER_CHARSET, hostile),
+        new UriParserSyntaxException("dev",
+            UriParserSyntaxException.MessageKeys.WRONG_VALUE_FOR_SYSTEM_QUERY_OPTION_FORMAT, hostile)
+    };
+    for (final ODataLibraryException e : exceptions) {
+      final String message = e.getTranslatedMessage(Locale.ENGLISH).getMessage();
+      Assertions.assertFalse(message.contains(hostile), e.getMessageKey() + ": " + message);
+      Assertions.assertFalse(message.startsWith("Missing"), e.getMessageKey() + ": " + message);
+    }
   }
 }

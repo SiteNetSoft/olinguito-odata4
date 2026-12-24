@@ -18,6 +18,7 @@
  *
  * Copyright 2026 SiteNetSoft - Reduced test method visibility
  * Copyright 2026 SiteNetSoft - Tier 5 Wave 1 Task 6: pin INVALID_QUERY_BODY_CONTENT_TYPE to 415
+ * Copyright 2026 SiteNetSoft - request path review: unexpected exceptions get a fixed message
  */
 package org.sitenetsoft.olinguito.server.core;
 
@@ -27,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.util.Locale;
 
 import org.sitenetsoft.olinguito.commons.api.http.HttpStatusCode;
+import org.sitenetsoft.olinguito.server.api.ODataApplicationException;
 import org.sitenetsoft.olinguito.server.api.ODataLibraryException;
 import org.sitenetsoft.olinguito.server.api.ODataLibraryException.MessageKey;
 import org.sitenetsoft.olinguito.server.api.ODataServerError;
@@ -47,17 +49,34 @@ class ExceptionHelperTest {
     final Exception e = new NullPointerException();
     ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(e);
     assertEquals(HttpStatusCode.INTERNAL_SERVER_ERROR.getStatusCode(), serverError.getStatusCode());
-    assertEquals("OData Library: An exception without message text was thrown.", serverError.getMessage());
+    assertEquals(ODataExceptionHelper.INTERNAL_SERVER_ERROR_MESSAGE, serverError.getMessage());
     assertEquals(e, serverError.getException());
   }
 
   @Test
   void withRuntimeExceptionAndText() {
+    // The text of an unexpected exception is internal detail; it stays with the attached exception
+    // (for logging) and never becomes the client-facing message.
     final Exception e = new NullPointerException("Text");
     ODataServerError serverError = ODataExceptionHelper.createServerErrorObject(e);
     assertEquals(HttpStatusCode.INTERNAL_SERVER_ERROR.getStatusCode(), serverError.getStatusCode());
-    assertEquals("Text", serverError.getMessage());
+    assertEquals(ODataExceptionHelper.INTERNAL_SERVER_ERROR_MESSAGE, serverError.getMessage());
     assertEquals(e, serverError.getException());
+  }
+
+  @Test
+  void genericEntryKeepsLibraryAndApplicationMessages() {
+    final ODataLibraryException library = new ODataHandlerException(DEV_MSG,
+        ODataHandlerException.MessageKeys.FUNCTIONALITY_NOT_IMPLEMENTED);
+    ODataServerError serverError = ODataExceptionHelper.createServerErrorObject((Exception) library);
+    assertEquals(HttpStatusCode.NOT_IMPLEMENTED.getStatusCode(), serverError.getStatusCode());
+    assertEquals(library.getTranslatedMessage(null).getMessage(), serverError.getMessage());
+
+    final ODataApplicationException application =
+        new ODataApplicationException("application text", 409, Locale.ENGLISH);
+    serverError = ODataExceptionHelper.createServerErrorObject((Exception) application);
+    assertEquals(409, serverError.getStatusCode());
+    assertEquals("application text", serverError.getMessage());
   }
 
   @Test

@@ -18,6 +18,8 @@
  *
  * Copyright 2026 SiteNetSoft - Modernized Collections usage; List.of() replacing verbose wrappers
  * Copyright 2026 SiteNetSoft - Converted switch statements to switch expressions
+ * Copyright 2026 SiteNetSoft - request path review: error messages no longer carry Accept, Accept-Charset,
+ * Content-Type or $format values
  */
 package org.sitenetsoft.olinguito.server.core;
 
@@ -43,7 +45,6 @@ public final class ContentNegotiator {
   private static final String APPLICATION_JSON = "application/json";
   private static final String XML = "xml";
   private static final String METADATA = "METADATA";
-  private static final String COLON = ":";
   private static final Pattern CHARSET_PATTERN = Pattern.compile("([^,][\\w!#$%&'*+-._`|~;^]*)");
 
   private static final List<ContentType> DEFAULT_SUPPORTED_CONTENT_TYPES =
@@ -107,7 +108,7 @@ public final class ContentNegotiator {
       } catch (final IllegalArgumentException e) {
         throw new AcceptHeaderContentNegotiatorException(
             "Unsupported $format=" + formatString, e,
-            AcceptHeaderContentNegotiatorException.MessageKeys.UNSUPPORTED_FORMAT_OPTION, formatString);
+            AcceptHeaderContentNegotiatorException.MessageKeys.UNSUPPORTED_FORMAT_OPTION);
       }
       Map<String, String> formatParameters = formatTypes.get(0).getParameters();
       if (!formatParameters.isEmpty() && null != formatParameters.get(ContentType.PARAMETER_CHARSET)) {
@@ -123,19 +124,19 @@ public final class ContentNegotiator {
       } catch (final IllegalArgumentException e) {
         throw new AcceptHeaderContentNegotiatorException(
             "Unsupported $format=" + formatString, e,
-            AcceptHeaderContentNegotiatorException.MessageKeys.UNSUPPORTED_FORMAT_OPTION, formatString);
+            AcceptHeaderContentNegotiatorException.MessageKeys.UNSUPPORTED_FORMAT_OPTION);
       } catch (final AcceptHeaderContentNegotiatorException e) {
         throw new AcceptHeaderContentNegotiatorException (
             "Unsupported $format=" + formatString, e,
-            AcceptHeaderContentNegotiatorException.MessageKeys.UNSUPPORTED_FORMAT_OPTION, formatString);
+            AcceptHeaderContentNegotiatorException.MessageKeys.UNSUPPORTED_FORMAT_OPTION);
       } catch (final ContentNegotiatorException e) {
         throw new ContentNegotiatorException (
             "Unsupported $format=" + formatString, e, 
-            ContentNegotiatorException.MessageKeys.UNSUPPORTED_FORMAT_OPTION, formatString);
+            ContentNegotiatorException.MessageKeys.UNSUPPORTED_FORMAT_OPTION);
       }
       if (result == null) {
         throw new ContentNegotiatorException("Unsupported $format = " + formatString,
-            ContentNegotiatorException.MessageKeys.UNSUPPORTED_FORMAT_OPTION, formatString);
+            ContentNegotiatorException.MessageKeys.UNSUPPORTED_FORMAT_OPTION);
       }
     } else if (acceptHeaderValue != null) {
       charsets = getAcceptCharset(acceptCharset);
@@ -144,15 +145,12 @@ public final class ContentNegotiator {
             supportedContentTypes, charsets);
       } catch (final IllegalArgumentException e) {
         throw new AcceptHeaderContentNegotiatorException(e.getMessage(), e,
-            AcceptHeaderContentNegotiatorException.MessageKeys.UNSUPPORTED_ACCEPT_TYPES, 
-            e.getMessage().substring(e.getMessage().lastIndexOf(COLON) + 1));
+            AcceptHeaderContentNegotiatorException.MessageKeys.UNSUPPORTED_ACCEPT_TYPES);
       } 
       if (result == null) {
-        List<AcceptType> types = AcceptType.create(acceptHeaderValue);
         throw new ContentNegotiatorException(
-            "The combination of type and subtype " + types.get(0) +
-            " != " + supportedContentTypes,
-            ContentNegotiatorException.MessageKeys.UNSUPPORTED_ACCEPT_TYPES, acceptHeaderValue);
+            "No supported content type " + supportedContentTypes + " matches the Accept header.",
+            ContentNegotiatorException.MessageKeys.UNSUPPORTED_ACCEPT_TYPES);
       }
     } else {
       charsets = getAcceptCharset(acceptCharset);
@@ -188,12 +186,10 @@ public final class ContentNegotiator {
         charsets = AcceptCharset.create(acceptCharset); 
       } catch (UnsupportedCharsetException e) {
         throw new ContentNegotiatorException(e.getMessage(), e,
-            ContentNegotiatorException.MessageKeys.UNSUPPORTED_ACCEPT_CHARSET, 
-            e.getMessage().substring(e.getMessage().lastIndexOf(COLON) + 1));
+            ContentNegotiatorException.MessageKeys.UNSUPPORTED_ACCEPT_CHARSET);
       } catch (IllegalArgumentException e) {
         throw new AcceptHeaderContentNegotiatorException(e.getMessage(), e, 
-            AcceptHeaderContentNegotiatorException.MessageKeys.UNSUPPORTED_ACCEPT_CHARSET_HEADER_OPTIONS, 
-            e.getMessage().substring(e.getMessage().lastIndexOf(COLON) + 1));
+            AcceptHeaderContentNegotiatorException.MessageKeys.UNSUPPORTED_ACCEPT_CHARSET_HEADER_OPTIONS);
       }
     }
     return charsets;
@@ -244,12 +240,11 @@ public final class ContentNegotiator {
           } else {
             if (CHARSET_PATTERN.matcher(charSetValue).matches()) {
               throw new ContentNegotiatorException("Unsupported accept-header-charset = " + charSetValue,
-                  ContentNegotiatorException.MessageKeys.UNSUPPORTED_ACCEPT_HEADER_CHARSET, acceptedType.toString());
+                  ContentNegotiatorException.MessageKeys.UNSUPPORTED_ACCEPT_HEADER_CHARSET);
             } else {
               throw new AcceptHeaderContentNegotiatorException(
                   "Illegal charset in Accept header: " + charSetValue,
-                  AcceptHeaderContentNegotiatorException.MessageKeys.UNSUPPORTED_ACCEPT_HEADER_CHARSET, 
-                  acceptedType.toString());
+                  AcceptHeaderContentNegotiatorException.MessageKeys.UNSUPPORTED_ACCEPT_HEADER_CHARSET);
             }
           }
         }
@@ -281,7 +276,7 @@ public final class ContentNegotiator {
       }
     }
     throw new ContentNegotiatorException("unsupported content type: " + contentType,
-        ContentNegotiatorException.MessageKeys.UNSUPPORTED_CONTENT_TYPE, contentType.toContentTypeString());
+        ContentNegotiatorException.MessageKeys.UNSUPPORTED_CONTENT_TYPE);
   }
 
   public static boolean isSupported(final ContentType contentType,
