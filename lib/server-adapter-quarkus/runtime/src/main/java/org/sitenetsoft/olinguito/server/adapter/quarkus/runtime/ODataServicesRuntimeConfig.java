@@ -56,7 +56,8 @@ public interface ODataServicesRuntimeConfig {
         int split();
 
         /**
-         * Whether to enable debug mode for OData processing.
+         * Whether to honour {@code ?odata-debug=json|html|download}. Development only: the debug
+         * response exposes request headers and exception text to any caller.
          */
         @WithDefault("false")
         boolean debug();

@@ -63,11 +63,11 @@ public class VertxODataHandler implements Handler<RoutingContext> {
     private final String basePath;
     private final int split;
     private final String rootPath;
-    private final boolean proxyForwarding;
+    private final boolean trustForwardedAuthority;
     private final boolean debug;
 
     public VertxODataHandler(ODataRequestHandler odataHandler, String basePath, int split) {
-        this(odataHandler, basePath, split, "", false, false);
+        this(odataHandler, basePath, split, "", false, false, false);
     }
 
     /**
@@ -75,18 +75,20 @@ public class VertxODataHandler implements Handler<RoutingContext> {
      * @param basePath        the service path below the HTTP root path
      * @param split           number of leading path segments forming the service resolution URI
      * @param rootPath        the value of {@code quarkus.http.root-path}
-     * @param proxyForwarding whether {@code quarkus.http.proxy.proxy-address-forwarding} is on; only then
-     *                        are scheme and authority taken from the request (Quarkus rewrites them from
-     *                        the trusted {@code X-Forwarded-*} headers)
+     * @param proxyForwarding whether {@code quarkus.http.proxy.proxy-address-forwarding} is on
+     * @param forwardedHost   whether {@code quarkus.http.proxy.enable-forwarded-host} is on. Only when both
+     *                        are on does Quarkus rewrite the authority from the {@code X-Forwarded-*}
+     *                        headers, and only then is {@code authority()} used. Production deployments
+     *                        should also set {@code quarkus.http.proxy.trusted-proxies}.
      * @param debug           whether {@code ?odata-debug=} is honoured
      */
     public VertxODataHandler(ODataRequestHandler odataHandler, String basePath, int split,
-            String rootPath, boolean proxyForwarding, boolean debug) {
+            String rootPath, boolean proxyForwarding, boolean forwardedHost, boolean debug) {
         this.odataHandler = odataHandler;
         this.basePath = normalizePath(basePath);
         this.split = split;
         this.rootPath = normalizePath(rootPath);
-        this.proxyForwarding = proxyForwarding;
+        this.trustForwardedAuthority = proxyForwarding && forwardedHost;
         this.debug = debug;
         this.odataHandler.setSplit(split);
     }
@@ -95,12 +97,9 @@ public class VertxODataHandler implements Handler<RoutingContext> {
     public void handle(RoutingContext ctx) {
         HttpServerRequest vertxRequest = ctx.request();
 
-        // For requests with body, we need to wait for the body to be fully received
-        if (hasBody(vertxRequest)) {
-            ctx.request().bodyHandler(body -> processRequest(ctx, body));
-        } else {
-            processRequest(ctx, null);
-        }
+        // The body has been read by the BodyHandler registered ahead of this route (see ODataProcessor).
+        Buffer body = ctx.body() != null ? ctx.body().buffer() : null;
+        processRequest(ctx, body);
     }
 
     private void processRequest(RoutingContext ctx, Buffer body) {
@@ -167,7 +166,11 @@ public class VertxODataHandler implements Handler<RoutingContext> {
         }
         response.setStatusCode(status)
                 .putHeader("Content-Type", "application/json;charset=UTF-8")
-                .end("{\"error\":{\"code\":\"" + code + "\",\"message\":\"" + message + "\"}}");
+                .end(errorBody(code, message));
+    }
+
+    static String errorBody(String code, String message) {
+        return "{\"error\":{\"code\":\"" + code + "\",\"message\":\"" + message + "\"}}";
     }
 
     /** Request rejected with a fixed, non-echoing message. */
@@ -310,13 +313,13 @@ public class VertxODataHandler implements Handler<RoutingContext> {
     /**
      * The authority used in {@code @odata.context}, {@code nextLink} and similar absolute URLs.
      * <p>
-     * With proxy-address-forwarding enabled Quarkus has already replaced {@code authority()} using the
-     * {@code X-Forwarded-*} headers it trusts, so it is used as is. With forwarding off,
+     * With proxy-address-forwarding and forwarded-host enabled Quarkus has already replaced
+     * {@code authority()} using the {@code X-Forwarded-*} headers, so it is used as is. Otherwise
      * {@code authority()} is whatever the client put in its {@code Host} header, which must not be
      * reflected, so the address of the socket the request arrived on is used instead.
      */
     private String authority(HttpServerRequest request) {
-        if (proxyForwarding) {
+        if (trustForwardedAuthority) {
             HostAndPort authority = request.authority();
             if (authority != null && authority.host() != null) {
                 return format(authority.host(), authority.port());
@@ -385,11 +388,6 @@ public class VertxODataHandler implements Handler<RoutingContext> {
             LOG.error("Error writing OData response", e);
             sendError(response, 500, CODE_SERVER_ERROR, MSG_SERVER_ERROR);
         }
-    }
-
-    private boolean hasBody(HttpServerRequest request) {
-        String method = request.method().name();
-        return "POST".equals(method) || "PUT".equals(method) || "PATCH".equals(method);
     }
 
     private String normalizePath(String path) {

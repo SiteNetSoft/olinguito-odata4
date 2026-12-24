@@ -30,6 +30,7 @@ import io.smallrye.common.annotation.Identifier;
 import io.vertx.core.Handler;
 import io.vertx.ext.web.Route;
 import io.vertx.ext.web.RoutingContext;
+import io.vertx.ext.web.handler.BodyHandler;
 import org.eclipse.microprofile.config.ConfigProvider;
 import org.jboss.logging.Logger;
 
@@ -85,6 +86,13 @@ public class ODataRecorder {
     public Handler<RoutingContext> createVertxHandler(
             String serviceName,
             String basePath) {
+        // Read once, when the route is set up.
+        var config = ConfigProvider.getConfig();
+        String rootPath = config.getOptionalValue("quarkus.http.root-path", String.class).orElse("");
+        boolean forwarding = config.getOptionalValue(
+                "quarkus.http.proxy.proxy-address-forwarding", Boolean.class).orElse(false);
+        boolean forwardedHost = config.getOptionalValue(
+                "quarkus.http.proxy.enable-forwarded-host", Boolean.class).orElse(false);
         return ctx -> {
             try {
                 ODataRequestHandler handler = getHandler(serviceName);
@@ -92,11 +100,8 @@ public class ODataRecorder {
                     var serviceConfig = runtimeConfig.getValue().services().get(serviceName);
                     int split = serviceConfig != null ? serviceConfig.split() : 0;
                     boolean debug = serviceConfig != null && serviceConfig.debug();
-                    var config = ConfigProvider.getConfig();
-                    String rootPath = config.getOptionalValue("quarkus.http.root-path", String.class).orElse("");
-                    boolean forwarding = config.getOptionalValue(
-                            "quarkus.http.proxy.proxy-address-forwarding", Boolean.class).orElse(false);
-                    new VertxODataHandler(handler, basePath, split, rootPath, forwarding, debug).handle(ctx);
+                    new VertxODataHandler(handler, basePath, split, rootPath, forwarding, forwardedHost, debug)
+                            .handle(ctx);
                 } else {
                     ctx.response()
                             .setStatusCode(503)
@@ -112,6 +117,17 @@ public class ODataRecorder {
                         VertxODataHandler.CODE_SERVER_ERROR, VertxODataHandler.MSG_SERVER_ERROR);
             }
         };
+    }
+
+    /**
+     * Creates a route customizer that reads request bodies before the OData handler runs. The OData
+     * routes are blocking, so the handler starts on a worker thread after the body has already arrived;
+     * registering a body callback there would never fire.
+     *
+     * @return consumer adding a body handler to the route
+     */
+    public Consumer<Route> createBodyHandlerRoute() {
+        return route -> route.handler(BodyHandler.create(false));
     }
 
     private static ODataRequestHandler getHandler(String serviceName) {
@@ -150,6 +166,9 @@ public class ODataRecorder {
                 references.isEmpty() ? List.of() : references);
 
         ODataRequestHandler requestHandler = odata.createHandler(serviceMetadata);
+
+        // Registered first so that a processor bean providing its own ErrorProcessor takes precedence.
+        requestHandler.register(new LoggingErrorProcessor());
 
         // Register all discovered Processor beans
         var processorInstances = isDefault

@@ -81,7 +81,7 @@ class VertxODataHandlerTest {
     @Test
     void forwardingOffUsesServerSocketNotHostHeader() {
         RoutingContext ctx = context("evil.example.test", HostAndPort.create("evil.example.test", -1), "http");
-        ODataRequest odRequest = capture(new VertxODataHandler(core, "/odata", 0, "/api", false, false), ctx);
+        ODataRequest odRequest = capture(new VertxODataHandler(core, "/odata", 0, "/api", false, false, false), ctx);
 
         assertEquals("http://10.0.0.5:8080/api/odata", odRequest.getRawBaseUri());
         assertFalse(odRequest.getRawRequestUri().contains("evil.example.test"));
@@ -91,7 +91,7 @@ class VertxODataHandlerTest {
     @Test
     void forwardingOnUsesRewrittenSchemeAndAuthority() {
         RoutingContext ctx = context("internal:8080", HostAndPort.create("api.example.test", -1), "https");
-        ODataRequest odRequest = capture(new VertxODataHandler(core, "/odata", 0, "/api", true, false), ctx);
+        ODataRequest odRequest = capture(new VertxODataHandler(core, "/odata", 0, "/api", true, true, false), ctx);
 
         assertEquals("https://api.example.test/api/odata", odRequest.getRawBaseUri());
         assertEquals("https://api.example.test/api/odata/Products", odRequest.getRawRequestUri());
@@ -127,21 +127,10 @@ class VertxODataHandlerTest {
     }
 
     @Test
-    void unknownTunnelledMethodDoesNotEchoHeaderValue() {
-        RoutingContext ctx = context("h", HostAndPort.create("h", -1), "http");
-        HttpServerRequest request = ctx.request();
-        when(request.method()).thenReturn(io.vertx.core.http.HttpMethod.POST);
-        when(request.getHeader("X-HTTP-Method")).thenReturn("ZZ-attacker-value");
-        when(request.bodyHandler(any())).thenAnswer(inv -> {
-            io.vertx.core.Handler<io.vertx.core.buffer.Buffer> h = inv.getArgument(0);
-            h.handle(io.vertx.core.buffer.Buffer.buffer());
-            return request;
-        });
-        new VertxODataHandler(core, "/odata", 0).handle(ctx);
+    void forwardingOnButForwardedHostOffIgnoresSpoofedHost() {
+        RoutingContext ctx = context("evil.example.test", HostAndPort.create("evil.example.test", -1), "https");
+        ODataRequest odRequest = capture(new VertxODataHandler(core, "/odata", 0, "/api", true, false, false), ctx);
 
-        verify(ctx.response()).setStatusCode(400);
-        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
-        verify(ctx.response()).end(body.capture());
-        assertFalse(body.getValue().contains("attacker"));
+        assertEquals("https://10.0.0.5:8080/api/odata", odRequest.getRawBaseUri());
     }
 }

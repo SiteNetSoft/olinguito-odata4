@@ -131,4 +131,37 @@ class ODataExtensionTest {
                 .body("$", not(hasKey("request")))
                 .body(containsString("@odata.context"));
     }
+
+    @Test
+    void postBodyIsReadAndProcessed() {
+        given()
+                .contentType("application/json")
+                .body("{\"ID\":4,\"Name\":\"Product 4\"}")
+                .when().post("/odata/Products")
+                .then()
+                .statusCode(201);
+    }
+
+    @Test
+    void tunnelledPatchViaPostIsProcessed() {
+        given()
+                .contentType("application/json")
+                .header("X-HTTP-Method", "PATCH")
+                .body("{\"Name\":\"Renamed\"}")
+                .when().post("/odata/Products(1)")
+                .then()
+                .statusCode(204);
+    }
+
+    @Test
+    void unknownTunnelledMethodDoesNotEchoHeaderValue() {
+        given()
+                .contentType("application/json")
+                .header("X-HTTP-Method", "ZZ-attacker-value")
+                .body("{}")
+                .when().post("/odata/Products")
+                .then()
+                .statusCode(400)
+                .body(not(containsString("attacker")));
+    }
 }

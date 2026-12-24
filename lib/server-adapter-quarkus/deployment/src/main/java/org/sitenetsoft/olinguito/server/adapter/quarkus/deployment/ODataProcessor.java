@@ -186,16 +186,17 @@ public class ODataProcessor {
                 basePath = basePath.substring(0, basePath.length() - 1);
             }
 
-            // Wildcard route for all OData sub-paths (e.g., /odata/*)
+            // Wildcard route for all OData sub-paths (e.g., /odata/*). The body handler is added to the
+            // route ahead of the blocking OData handler so request bodies are read before it runs.
             routes.produce(RouteBuildItem.builder()
-                    .route(basePath + "/*")
+                    .orderedRoute(basePath + "/*", null, recorder.createBodyHandlerRoute())
                     .blockingRoute()
                     .handler(recorder.createVertxHandler(serviceName, basePath))
                     .build());
 
             // Exact path route for service document (e.g., /odata)
             routes.produce(RouteBuildItem.builder()
-                    .route(basePath)
+                    .orderedRoute(basePath, null, recorder.createBodyHandlerRoute())
                     .blockingRoute()
                     .handler(recorder.createVertxHandler(serviceName, basePath))
                     .build());
