@@ -8,9 +8,11 @@ on:
     branches: [ "master" ]
   pull_request:
     branches: [ "master" ]
+  workflow_dispatch:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch'
 
     runs-on: ubuntu-latest
     strategy:
@@ -28,3 +30,24 @@ jobs:
         cache: maven
     - name: Build with Maven
       run: mvn -T 4 -B verify --file pom.xml --fail-at-end
+
+  native:
+    # Manual only: builds the Quarkus technical service as a native image and runs its integration tests.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Set up JDK 25 (Temurin)
+      uses: actions/setup-java@v4
+      with:
+        java-version: 25
+        distribution: 'temurin'
+        cache: maven
+    - name: Native build and integration tests
+      run: >
+        mvn -B -pl lib/server-tecsvc-quarkus -am -Pnative verify
+        -Dtest=NoSuchTest -Dsurefire.failIfNoSpecifiedTests=false
+        -Dquarkus.native.container-build=true
+        -Dquarkus.native.additional-build-args=-J-XX:TieredStopAtLevel=1,--parallelism=8

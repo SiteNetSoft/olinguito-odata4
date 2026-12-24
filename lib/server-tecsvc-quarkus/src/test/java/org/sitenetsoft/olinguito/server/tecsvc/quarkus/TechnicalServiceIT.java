@@ -30,8 +30,9 @@ import io.quarkus.test.junit.QuarkusIntegrationTest;
  * <p>
  * Prerequisites:
  * <ul>
- *   <li>GraalVM with native-image installed</li>
- *   <li>GRAALVM_HOME environment variable set</li>
+ *   <li>GraalVM/Mandrel with native-image installed (GRAALVM_HOME set), or</li>
+ *   <li>a container runtime with {@code -Dquarkus.native.container-build=true}
+ *       (plus {@code -Dquarkus.native.container-runtime=podman} for podman)</li>
  * </ul>
  */
 @QuarkusIntegrationTest
