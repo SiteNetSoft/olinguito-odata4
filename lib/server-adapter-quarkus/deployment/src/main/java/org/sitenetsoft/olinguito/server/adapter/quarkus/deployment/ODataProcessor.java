@@ -30,6 +30,7 @@ import io.quarkus.deployment.builditem.FeatureBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.NativeImageResourceBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.ReflectiveClassBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.RuntimeInitializedClassBuildItem;
+import io.quarkus.vertx.http.deployment.BodyHandlerBuildItem;
 import io.quarkus.vertx.http.deployment.RouteBuildItem;
 
 import org.sitenetsoft.olinguito.commons.api.edm.provider.CsdlEdmProvider;
@@ -170,6 +171,7 @@ public class ODataProcessor {
     void registerRoutes(
             ODataBuildItem odataBuildItem,
             ODataRecorder recorder,
+            BodyHandlerBuildItem bodyHandler,
             BuildProducer<RouteBuildItem> routes) {
 
         for (var entry : odataBuildItem.getServices().entrySet()) {
@@ -189,14 +191,14 @@ public class ODataProcessor {
             // Wildcard route for all OData sub-paths (e.g., /odata/*). The body handler is added to the
             // route ahead of the blocking OData handler so request bodies are read before it runs.
             routes.produce(RouteBuildItem.builder()
-                    .orderedRoute(basePath + "/*", null, recorder.createBodyHandlerRoute())
+                    .orderedRoute(basePath + "/*", null, recorder.createBodyHandlerRoute(bodyHandler.getHandler()))
                     .blockingRoute()
                     .handler(recorder.createVertxHandler(serviceName, basePath))
                     .build());
 
             // Exact path route for service document (e.g., /odata)
             routes.produce(RouteBuildItem.builder()
-                    .orderedRoute(basePath, null, recorder.createBodyHandlerRoute())
+                    .orderedRoute(basePath, null, recorder.createBodyHandlerRoute(bodyHandler.getHandler()))
                     .blockingRoute()
                     .handler(recorder.createVertxHandler(serviceName, basePath))
                     .build());

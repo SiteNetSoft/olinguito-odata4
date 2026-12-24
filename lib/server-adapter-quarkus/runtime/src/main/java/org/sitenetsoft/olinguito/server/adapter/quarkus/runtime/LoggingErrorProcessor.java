@@ -34,8 +34,10 @@ import org.sitenetsoft.olinguito.server.api.processor.ErrorProcessor;
 /**
  * Error processor that keeps server faults out of response bodies and in the log.
  * <p>
- * For status 500 and above the cause (stack trace included) is logged at ERROR and the client gets a
- * fixed OData error body. Anything below 500 is handled by the library's default error processor.
+ * For status 500 the cause (stack trace included) is logged at ERROR and the client gets a fixed OData
+ * error body. Every other status (including 501 Not Implemented) is handled by the library's default
+ * error processor. An application processor that extends {@code DefaultProcessor} is registered later
+ * and wins, which brings back the core's message-in-body behaviour for 500s.
  */
 public class LoggingErrorProcessor implements ErrorProcessor {
 
@@ -51,7 +53,7 @@ public class LoggingErrorProcessor implements ErrorProcessor {
     @Override
     public void processError(ODataRequest request, ODataResponse response, ODataServerError serverError,
             ContentType responseFormat) {
-        if (serverError.getStatusCode() < 500) {
+        if (serverError.getStatusCode() != 500) {
             delegate.processError(request, response, serverError, responseFormat);
             return;
         }

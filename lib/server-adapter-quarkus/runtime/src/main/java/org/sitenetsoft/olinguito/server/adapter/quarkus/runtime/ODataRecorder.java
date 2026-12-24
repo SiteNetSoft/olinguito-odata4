@@ -30,7 +30,6 @@ import io.smallrye.common.annotation.Identifier;
 import io.vertx.core.Handler;
 import io.vertx.ext.web.Route;
 import io.vertx.ext.web.RoutingContext;
-import io.vertx.ext.web.handler.BodyHandler;
 import org.eclipse.microprofile.config.ConfigProvider;
 import org.jboss.logging.Logger;
 
@@ -120,14 +119,16 @@ public class ODataRecorder {
     }
 
     /**
-     * Creates a route customizer that reads request bodies before the OData handler runs. The OData
-     * routes are blocking, so the handler starts on a worker thread after the body has already arrived;
-     * registering a body callback there would never fire.
+     * Creates a route customizer that reads request bodies before the OData handler runs, using the
+     * body handler Quarkus itself installs, so {@code quarkus.http.limits.max-body-size} applies. The
+     * OData routes are blocking, so the handler starts on a worker thread after the body has already
+     * arrived; registering a body callback there would never fire.
      *
-     * @return consumer adding a body handler to the route
+     * @param bodyHandler Quarkus's body handler
+     * @return consumer adding the body handler to the route
      */
-    public Consumer<Route> createBodyHandlerRoute() {
-        return route -> route.handler(BodyHandler.create(false));
+    public Consumer<Route> createBodyHandlerRoute(Handler<RoutingContext> bodyHandler) {
+        return route -> route.handler(bodyHandler);
     }
 
     private static ODataRequestHandler getHandler(String serviceName) {
