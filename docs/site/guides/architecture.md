@@ -258,6 +258,8 @@ Quarkus CDI extension for the OData client:
 
 - Named/multi-client support via CDI qualifiers
 - Build-time optimization for native image compilation
+- `quarkus.odata-client[.<name>].service-root` and the HTTP settings are read at run time; only `enabled` is fixed at build time
+- An application bean implementing `ODataClientAuthenticator` supplies a bearer token per request, sent as `Authorization: Bearer` on top of the client's `HttpClientFactory`
 
 ## Key Design Patterns
 

@@ -50,6 +50,13 @@ public interface ODataClientsRuntimeConfig {
     interface ODataClientRuntimeConfig {
 
         /**
+         * The OData service root URL, read at run time. It is required to inject an
+         * {@code EdmEnabledODataClient} for this client; the plain {@code ODataClient}
+         * does not need it.
+         */
+        Optional<String> serviceRoot();
+
+        /**
          * HTTP adapter to use. Supported values: {@code apache} (default, uses
          * Apache HttpComponents) and {@code okhttp} (uses OkHttp, requires
          * {@code odata-client-adapter-okhttp} on the classpath).
@@ -112,18 +119,14 @@ public interface ODataClientsRuntimeConfig {
         BasicAuthConfig basicAuth();
 
         /**
-         * OAuth2 configuration.
-         */
-        OAuth2Config oauth2();
-
-        /**
          * HTTP proxy configuration.
          */
         ProxyConfig proxy();
     }
 
     /**
-     * Basic authentication configuration group.
+     * Basic authentication configuration group. Not combinable with a user-supplied
+     * {@code HttpClientFactory} bean, which builds the HTTP client itself.
      */
     interface BasicAuthConfig {
 
@@ -145,32 +148,8 @@ public interface ODataClientsRuntimeConfig {
     }
 
     /**
-     * OAuth2 configuration group.
-     * <p>
-     * Note: {@code AbstractOAuth2HttpClientFactory} is abstract. Users must provide
-     * their own {@code HttpClientFactory} CDI bean for OAuth2 support.
-     */
-    interface OAuth2Config {
-
-        /**
-         * Whether OAuth2 is enabled.
-         */
-        @WithDefault("false")
-        boolean enabled();
-
-        /**
-         * The OAuth2 grant service URI.
-         */
-        Optional<String> grantServiceUri();
-
-        /**
-         * The OAuth2 token service URI.
-         */
-        Optional<String> tokenServiceUri();
-    }
-
-    /**
-     * HTTP proxy configuration group.
+     * HTTP proxy configuration group. Supported with the Apache adapter, including a
+     * user-supplied {@code HttpClientFactory} bean that extends {@code DefaultHttpClientFactory}.
      */
     interface ProxyConfig {
 

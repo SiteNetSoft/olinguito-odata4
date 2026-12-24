@@ -38,8 +38,9 @@ public final class ODataClientBuildItem extends SimpleBuildItem {
     }
 
     /**
-     * Configuration entry for a single named OData client.
+     * Build-time entry for a single named OData client. Everything else, including the
+     * service root, is read at run time by the recorder.
      */
-    public record ClientEntry(boolean enabled, String serviceRoot) {
+    public record ClientEntry(boolean enabled) {
     }
 }

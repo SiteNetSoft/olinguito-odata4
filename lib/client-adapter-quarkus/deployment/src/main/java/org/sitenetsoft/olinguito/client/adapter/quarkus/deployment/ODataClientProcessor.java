@@ -18,7 +18,9 @@
 package org.sitenetsoft.olinguito.client.adapter.quarkus.deployment;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Default;
@@ -34,11 +36,14 @@ import io.quarkus.deployment.builditem.nativeimage.NativeImageResourceBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.ReflectiveClassBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.RuntimeInitializedClassBuildItem;
 import io.smallrye.common.annotation.Identifier;
+import io.smallrye.config.NameIterator;
 
+import org.eclipse.microprofile.config.ConfigProvider;
+
+import org.sitenetsoft.olinguito.client.adapter.quarkus.runtime.ODataClientAuthenticator;
 import org.sitenetsoft.olinguito.client.adapter.quarkus.runtime.ODataClientNames;
 import org.sitenetsoft.olinguito.client.adapter.quarkus.runtime.ODataClientRecorder;
 import org.sitenetsoft.olinguito.client.adapter.quarkus.runtime.ODataClientsBuildTimeConfig;
-import org.sitenetsoft.olinguito.client.adapter.quarkus.runtime.ODataClientsRuntimeConfig;
 import org.sitenetsoft.olinguito.client.api.EdmEnabledODataClient;
 import org.sitenetsoft.olinguito.client.api.ODataClient;
 import org.sitenetsoft.olinguito.client.api.http.HttpClientFactory;
@@ -51,6 +56,14 @@ public class ODataClientProcessor {
 
     private static final String FEATURE = "olinguito-odata-client";
 
+    private static final String PREFIX = "quarkus.odata-client.";
+
+    /**
+     * Configuration groups of the default client; a first segment with any other name followed
+     * by more segments names a client, as in {@code quarkus.odata-client.billing.service-root}.
+     */
+    private static final Set<String> DEFAULT_CLIENT_GROUPS = Set.of("basic-auth", "proxy");
+
     /**
      * Registers the OData client feature.
      */
@@ -61,46 +74,70 @@ public class ODataClientProcessor {
 
     /**
      * Creates the OData client build item with configuration for all named clients.
+     * A named client is declared by any {@code quarkus.odata-client.<name>.*} property present
+     * at build time, including run-time ones such as {@code service-root}.
      */
     @BuildStep
     ODataClientBuildItem createBuildItem(ODataClientsBuildTimeConfig config) {
         Map<String, ODataClientBuildItem.ClientEntry> clients = new LinkedHashMap<>();
         for (var entry : config.clients().entrySet()) {
-            clients.put(entry.getKey(), new ODataClientBuildItem.ClientEntry(
-                    entry.getValue().enabled(),
-                    entry.getValue().serviceRoot().orElse(null)));
+            clients.put(entry.getKey(), new ODataClientBuildItem.ClientEntry(entry.getValue().enabled()));
+        }
+        for (String name : clientNames(ConfigProvider.getConfig().getPropertyNames())) {
+            clients.putIfAbsent(name, new ODataClientBuildItem.ClientEntry(true));
         }
         // Ensure the default client always exists
-        clients.putIfAbsent(ODataClientNames.DEFAULT,
-                new ODataClientBuildItem.ClientEntry(true, null));
+        clients.putIfAbsent(ODataClientNames.DEFAULT, new ODataClientBuildItem.ClientEntry(true));
         return new ODataClientBuildItem(clients);
     }
 
     /**
-     * Marks user-provided HttpClientFactory beans as unremovable so they are
-     * available for lookup from the recorder.
+     * Returns the names of the named clients that the given property names configure.
      */
-    @BuildStep
-    void markHttpClientFactoryUnremovable(BuildProducer<UnremovableBeanBuildItem> unremovable) {
-        unremovable.produce(UnremovableBeanBuildItem.beanTypes(HttpClientFactory.class));
+    static Set<String> clientNames(Iterable<String> propertyNames) {
+        Set<String> names = new LinkedHashSet<>();
+        for (String propertyName : propertyNames) {
+            if (!propertyName.startsWith(PREFIX)) {
+                continue;
+            }
+            NameIterator segments = new NameIterator(propertyName.substring(PREFIX.length()));
+            if (!segments.hasNext()) {
+                continue;
+            }
+            String first = segments.getNextSegment();
+            segments.next();
+            if (segments.hasNext() && !DEFAULT_CLIENT_GROUPS.contains(first)) {
+                names.add(first);
+            }
+        }
+        return names;
     }
 
     /**
-     * Creates synthetic CDI beans for each configured OData client.
+     * Marks user-provided HttpClientFactory and ODataClientAuthenticator beans as unremovable
+     * so they are available for lookup from the recorder.
+     */
+    @BuildStep
+    void markUserBeansUnremovable(BuildProducer<UnremovableBeanBuildItem> unremovable) {
+        unremovable.produce(UnremovableBeanBuildItem.beanTypes(HttpClientFactory.class));
+        unremovable.produce(UnremovableBeanBuildItem.beanTypes(ODataClientAuthenticator.class));
+    }
+
+    /**
+     * Creates synthetic CDI beans for each configured OData client. Both beans are created
+     * lazily from the run-time configuration; injecting the {@code EdmEnabledODataClient}
+     * requires the client's run-time {@code service-root}.
      */
     @BuildStep
     @Record(ExecutionTime.RUNTIME_INIT)
     void createClientBeans(
             ODataClientBuildItem buildItem,
             ODataClientRecorder recorder,
-            ODataClientsRuntimeConfig runtimeConfig,
             BuildProducer<SyntheticBeanBuildItem> syntheticBeans) {
 
         for (var entry : buildItem.getClients().entrySet()) {
             String clientName = entry.getKey();
-            ODataClientBuildItem.ClientEntry clientEntry = entry.getValue();
-
-            if (!clientEntry.enabled()) {
+            if (!entry.getValue().enabled()) {
                 continue;
             }
 
@@ -111,7 +148,7 @@ public class ODataClientProcessor {
                     .configure(ODataClient.class)
                     .scope(ApplicationScoped.class)
                     .setRuntimeInit()
-                    .runtimeValue(recorder.createClient(clientName, runtimeConfig))
+                    .supplier(recorder.clientSupplier(clientName))
                     .unremovable();
 
             if (isDefault) {
@@ -122,25 +159,21 @@ public class ODataClientProcessor {
 
             syntheticBeans.produce(clientConfigurator.done());
 
-            // EdmEnabledODataClient bean (only if service root is configured)
-            String serviceRoot = clientEntry.serviceRoot();
-            if (serviceRoot != null && !serviceRoot.isBlank()) {
-                var edmConfigurator = SyntheticBeanBuildItem
-                        .configure(EdmEnabledODataClient.class)
-                        .scope(ApplicationScoped.class)
-                        .setRuntimeInit()
-                        .runtimeValue(recorder.createEdmEnabledClient(
-                                clientName, serviceRoot, runtimeConfig))
-                        .unremovable();
+            // EdmEnabledODataClient bean (the service root is read at run time)
+            var edmConfigurator = SyntheticBeanBuildItem
+                    .configure(EdmEnabledODataClient.class)
+                    .scope(ApplicationScoped.class)
+                    .setRuntimeInit()
+                    .supplier(recorder.edmEnabledClientSupplier(clientName))
+                    .unremovable();
 
-                if (isDefault) {
-                    edmConfigurator.addQualifier().annotation(Default.class).done();
-                }
-                edmConfigurator.addQualifier().annotation(Identifier.class)
-                        .addValue("value", clientName).done();
-
-                syntheticBeans.produce(edmConfigurator.done());
+            if (isDefault) {
+                edmConfigurator.addQualifier().annotation(Default.class).done();
             }
+            edmConfigurator.addQualifier().annotation(Identifier.class)
+                    .addValue("value", clientName).done();
+
+            syntheticBeans.produce(edmConfigurator.done());
         }
     }
 
@@ -175,7 +208,6 @@ public class ODataClientProcessor {
                 "org.sitenetsoft.olinguito.client.adapter.okhttp.OkHttpBasicAuthClientFactory",
 
                 // Serialization
-                "org.sitenetsoft.olinguito.client.core.serialization.ODataDeserializerImpl",
                 "org.sitenetsoft.olinguito.client.core.serialization.JsonDeserializer",
 
                 // Common API classes

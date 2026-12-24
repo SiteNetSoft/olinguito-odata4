@@ -15,12 +15,19 @@
  *
  * Copyright 2026 SiteNetSoft - Named/multi-client support for Quarkus OData client extension
  * Copyright 2026 SiteNetSoft - Pluggable HTTP adapter support (apache/okhttp)
+ * Copyright 2026 SiteNetSoft - Run-time configuration via RuntimeValue, bearer authenticator
  */
 package org.sitenetsoft.olinguito.client.adapter.quarkus.runtime;
 
+import java.io.IOException;
 import java.net.URI;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 
 import io.quarkus.arc.Arc;
+import io.quarkus.arc.ArcContainer;
 import io.quarkus.runtime.RuntimeValue;
 import io.quarkus.runtime.annotations.Recorder;
 
@@ -30,90 +37,118 @@ import org.sitenetsoft.olinguito.client.api.Configuration;
 import org.sitenetsoft.olinguito.client.api.EdmEnabledODataClient;
 import org.sitenetsoft.olinguito.client.api.ODataClient;
 import org.sitenetsoft.olinguito.client.api.http.HttpClientFactory;
+import org.sitenetsoft.olinguito.client.api.http.ODataHttpClient;
+import org.sitenetsoft.olinguito.client.api.http.ODataHttpRequest;
+import org.sitenetsoft.olinguito.client.api.http.ODataHttpResponse;
+import org.sitenetsoft.olinguito.client.api.http.WrappingHttpClientFactory;
 import org.sitenetsoft.olinguito.client.core.ODataClientFactory;
+import org.sitenetsoft.olinguito.client.core.http.BasicAuthHttpClientFactory;
+import org.sitenetsoft.olinguito.client.core.http.DefaultHttpClientFactory;
+import org.sitenetsoft.olinguito.client.core.http.ProxyWrappingHttpClientFactory;
 import org.sitenetsoft.olinguito.commons.api.format.ContentType;
+import org.sitenetsoft.olinguito.commons.api.http.HttpMethod;
 
 /**
- * Quarkus recorder for OData client extension.
- * Creates and configures OData client instances at runtime.
+ * Quarkus recorder for the OData client extension.
+ * <p>
+ * The run-time configuration reaches the recorder through its constructor as a
+ * {@link RuntimeValue}, so no build step consumes it. Clients are created lazily, when their
+ * synthetic bean is first used, from the configuration and the CDI beans present at run time:
+ * a user-supplied {@link HttpClientFactory} and an {@link ODataClientAuthenticator}.
  */
 @Recorder
 public class ODataClientRecorder {
 
-    private static final String BASIC_AUTH_APACHE =
-            "org.sitenetsoft.olinguito.client.core.http.BasicAuthHttpClientFactory";
+    static final String AUTHORIZATION = "Authorization";
+
     private static final String BASIC_AUTH_OKHTTP =
             "org.sitenetsoft.olinguito.client.adapter.okhttp.OkHttpBasicAuthClientFactory";
-    private static final String PROXY_FACTORY =
-            "org.sitenetsoft.olinguito.client.core.http.ProxyWrappingHttpClientFactory";
+
+    private final RuntimeValue<ODataClientsRuntimeConfig> runtimeConfig;
 
     /**
-     * Creates a configured {@link ODataClient} for the given client name.
+     * Constructs the recorder with the run-time configuration injected by Quarkus.
      *
-     * @param clientName    the client name (e.g., {@code "<default>"} or a named key)
-     * @param runtimeConfig the runtime configuration containing all client configs
-     * @return a runtime value wrapping the configured client
+     * @param runtimeConfig run-time configuration for all clients
      */
-    public RuntimeValue<ODataClient> createClient(
-            String clientName,
-            ODataClientsRuntimeConfig runtimeConfig) {
-
-        ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig =
-                runtimeConfig.clients().get(clientName);
-
-        ODataClientFactory.Builder builder = ODataClientFactory.builder();
-        selectAdapter(builder, clientConfig);
-
-        ODataClient client = builder.build();
-        if (clientConfig != null) {
-            applyConfiguration(client.getConfiguration(), clientConfig);
-        }
-        return new RuntimeValue<>(client);
+    public ODataClientRecorder(RuntimeValue<ODataClientsRuntimeConfig> runtimeConfig) {
+        this.runtimeConfig = runtimeConfig;
     }
 
     /**
-     * Creates a configured {@link EdmEnabledODataClient} for the given client name.
+     * Returns a supplier creating the {@link ODataClient} for the given client name.
      *
-     * @param clientName    the client name
-     * @param serviceRoot   the OData service root URL
-     * @param runtimeConfig the runtime configuration containing all client configs
-     * @return a runtime value wrapping the configured EDM-enabled client
+     * @param clientName the client name ({@code "<default>"} or a named key)
+     * @return a supplier of the configured client
      */
-    public RuntimeValue<EdmEnabledODataClient> createEdmEnabledClient(
-            String clientName,
-            String serviceRoot,
-            ODataClientsRuntimeConfig runtimeConfig) {
-
-        ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig =
-                runtimeConfig.clients().get(clientName);
-
-        ODataClientFactory.Builder builder = ODataClientFactory.builder();
-        selectAdapter(builder, clientConfig);
-
-        EdmEnabledODataClient client = builder.buildEdmEnabled(serviceRoot);
-        if (clientConfig != null) {
-            applyConfiguration(client.getConfiguration(), clientConfig);
-        }
-        return new RuntimeValue<>(client);
+    public Supplier<ODataClient> clientSupplier(String clientName) {
+        return () -> createClient(clientName);
     }
 
-    private void selectAdapter(ODataClientFactory.Builder builder,
-                               ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig) {
-        String adapter = clientConfig != null ? clientConfig.httpAdapter() : "apache";
-        if ("okhttp".equalsIgnoreCase(adapter)) {
+    /**
+     * Returns a supplier creating the {@link EdmEnabledODataClient} for the given client name.
+     * The supplier fails when no {@code service-root} is configured for the client.
+     *
+     * @param clientName the client name ({@code "<default>"} or a named key)
+     * @return a supplier of the configured EDM-enabled client
+     */
+    public Supplier<EdmEnabledODataClient> edmEnabledClientSupplier(String clientName) {
+        return () -> createEdmEnabledClient(clientName);
+    }
+
+    ODataClient createClient(String clientName) {
+        ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig = clientConfig(clientName);
+        ODataClient client = adapterBuilder(clientConfig).build();
+        configure(client.getConfiguration(), clientName, clientConfig);
+        return client;
+    }
+
+    EdmEnabledODataClient createEdmEnabledClient(String clientName) {
+        ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig = clientConfig(clientName);
+        String serviceRoot = Optional.ofNullable(clientConfig)
+                .flatMap(ODataClientsRuntimeConfig.ODataClientRuntimeConfig::serviceRoot)
+                .filter(root -> !root.isBlank())
+                .orElseThrow(() -> new IllegalStateException(
+                        "No service root is configured for OData client '" + clientName
+                        + "'; set " + propertyName(clientName, "service-root")
+                        + " to inject an EdmEnabledODataClient"));
+        EdmEnabledODataClient client = adapterBuilder(clientConfig).buildEdmEnabled(serviceRoot);
+        configure(client.getConfiguration(), clientName, clientConfig);
+        return client;
+    }
+
+    private ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig(String clientName) {
+        Map<String, ODataClientsRuntimeConfig.ODataClientRuntimeConfig> clients =
+                runtimeConfig.getValue().clients();
+        return clients == null ? null : clients.get(clientName);
+    }
+
+    private static ODataClientFactory.Builder adapterBuilder(
+            ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig) {
+        ODataClientFactory.Builder builder = ODataClientFactory.builder();
+        if (isOkHttp(clientConfig)) {
             builder.withOkHttp();
         } else {
             builder.withApache();
         }
+        return builder;
     }
 
-    private void applyConfiguration(
+    private static void configure(
             Configuration config,
+            String clientName,
             ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig) {
 
-        HttpClientFactory factory = resolveHttpClientFactory(clientConfig);
-        if (factory != null) {
-            config.setHttpClientFactory(factory);
+        HttpClientFactory factory = composeHttpClientFactory(
+                clientName,
+                config.getHttpClientFactory(),
+                lookupBean(HttpClientFactory.class),
+                clientConfig);
+        config.setHttpClientFactory(
+                withAuthenticator(factory, clientName, lookupBean(ODataClientAuthenticator.class)));
+
+        if (clientConfig == null) {
+            return;
         }
         config.setDefaultPubFormat(resolveContentType(clientConfig.defaultPubFormat()));
         config.setGzipCompression(clientConfig.gzipCompression());
@@ -125,93 +160,113 @@ public class ODataClientRecorder {
         config.setAddressingDerivedTypes(clientConfig.addressingDerivedTypes());
     }
 
-    private HttpClientFactory resolveHttpClientFactory(
+    /**
+     * Builds the HTTP client factory of a client, composing instead of replacing:
+     * the base is the user-supplied {@link HttpClientFactory} bean when present, else the
+     * configured basic-auth factory, else the adapter default; a configured proxy then wraps
+     * that base. Settings that cannot be honoured fail loudly instead of being dropped.
+     *
+     * @param clientName     the client name, for error messages
+     * @param adapterDefault the factory the selected adapter installs by default
+     * @param userFactory    the user-supplied factory bean, or {@code null}
+     * @param clientConfig   the client's run-time configuration, or {@code null}
+     * @return the factory to install on the client
+     */
+    static HttpClientFactory composeHttpClientFactory(
+            String clientName,
+            HttpClientFactory adapterDefault,
+            HttpClientFactory userFactory,
             ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig) {
 
-        // Priority 1: User-provided CDI bean (unqualified)
-        HttpClientFactory userFactory = resolveUserHttpClientFactory();
-        if (userFactory != null) {
-            return userFactory;
+        HttpClientFactory base = userFactory != null ? userFactory : adapterDefault;
+        if (clientConfig == null) {
+            return base;
         }
-
-        // Priority 2: Basic auth from config
-        HttpClientFactory baseFactory = resolveBasicAuthFactory(clientConfig);
-
-        // Priority 3: Proxy wrapping (Apache-only, requires ProxyWrappingHttpClientFactory)
-        if (baseFactory != null
-                && clientConfig.proxy().enabled()
-                && clientConfig.proxy().uri().isPresent()) {
-            return wrapWithProxy(baseFactory, clientConfig);
-        }
-
-        return baseFactory;
-    }
-
-    private HttpClientFactory resolveUserHttpClientFactory() {
-        var container = Arc.container();
-        if (container != null) {
-            var instance = container.select(HttpClientFactory.class, Default.Literal.INSTANCE);
-            if (instance.isResolvable()) {
-                return instance.get();
-            }
-        }
-        return null;
-    }
-
-    private HttpClientFactory resolveBasicAuthFactory(
-            ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig) {
 
         ODataClientsRuntimeConfig.BasicAuthConfig basicAuth = clientConfig.basicAuth();
-        if (!basicAuth.enabled() || basicAuth.username().isEmpty() || basicAuth.password().isEmpty()) {
-            return null;
+        if (basicAuth.enabled() && basicAuth.username().isPresent() && basicAuth.password().isPresent()) {
+            if (userFactory != null) {
+                throw new IllegalStateException("OData client '" + clientName
+                        + "': " + propertyName(clientName, "basic-auth.enabled")
+                        + " is set, but an HttpClientFactory bean builds the HTTP client; set the"
+                        + " credentials in that bean or disable basic-auth");
+            }
+            base = basicAuthFactory(clientConfig, basicAuth.username().get(), basicAuth.password().get());
         }
 
-        String username = basicAuth.username().get();
-        String password = basicAuth.password().get();
+        ODataClientsRuntimeConfig.ProxyConfig proxy = clientConfig.proxy();
+        if (proxy.enabled() && proxy.uri().isPresent()) {
+            if (!(base instanceof DefaultHttpClientFactory apacheBase)) {
+                throw new IllegalStateException("OData client '" + clientName
+                        + "': " + propertyName(clientName, "proxy.enabled")
+                        + " is set, but the proxy is supported only with the Apache adapter and an"
+                        + " HttpClientFactory extending DefaultHttpClientFactory; found "
+                        + base.getClass().getName());
+            }
+            URI proxyUri = URI.create(proxy.uri().get());
+            base = proxy.username().isPresent() && proxy.password().isPresent()
+                    ? new ProxyWrappingHttpClientFactory(
+                            proxyUri, proxy.username().get(), proxy.password().get(), apacheBase)
+                    : new ProxyWrappingHttpClientFactory(proxyUri, apacheBase);
+        }
+        return base;
+    }
 
-        // Select the auth factory class based on the configured adapter
-        String factoryClass = "okhttp".equalsIgnoreCase(clientConfig.httpAdapter())
-                ? BASIC_AUTH_OKHTTP
-                : BASIC_AUTH_APACHE;
+    /**
+     * Wraps the factory so that every request carries {@code Authorization: Bearer <token>}
+     * from the authenticator; returns the factory unchanged when there is no authenticator.
+     *
+     * @param factory       the factory to wrap, kept as the delegate
+     * @param clientName    the client name passed to the authenticator
+     * @param authenticator the authenticator bean, or {@code null}
+     * @return the factory to install on the client
+     */
+    static HttpClientFactory withAuthenticator(
+            HttpClientFactory factory, String clientName, ODataClientAuthenticator authenticator) {
+        return authenticator == null
+                ? factory
+                : new BearerTokenHttpClientFactory(factory, clientName, authenticator);
+    }
 
+    private static HttpClientFactory basicAuthFactory(
+            ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig,
+            String username,
+            String password) {
+        if (!isOkHttp(clientConfig)) {
+            return new BasicAuthHttpClientFactory(username, password);
+        }
+        // The OkHttp adapter is an optional dependency, loaded only when selected
         try {
-            return (HttpClientFactory) Class.forName(factoryClass)
+            return (HttpClientFactory) Class.forName(BASIC_AUTH_OKHTTP)
                     .getDeclaredConstructor(String.class, String.class)
                     .newInstance(username, password);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(
-                    "Failed to create basic auth factory: " + factoryClass, e);
+                    "Failed to create basic auth factory: " + BASIC_AUTH_OKHTTP, e);
         }
     }
 
-    private HttpClientFactory wrapWithProxy(
-            HttpClientFactory baseFactory,
-            ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig) {
+    private static boolean isOkHttp(ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig) {
+        return clientConfig != null && "okhttp".equalsIgnoreCase(clientConfig.httpAdapter());
+    }
 
-        // ProxyWrappingHttpClientFactory accepts DefaultHttpClientFactory (Apache-specific).
-        // Proxy wrapping is only supported with the Apache adapter.
-        try {
-            URI proxyUri = URI.create(clientConfig.proxy().uri().get());
-            Class<?> proxyClass = Class.forName(PROXY_FACTORY);
-            Class<?> baseClass = baseFactory.getClass();
-
-            if (clientConfig.proxy().username().isPresent()
-                    && clientConfig.proxy().password().isPresent()) {
-                return (HttpClientFactory) proxyClass
-                        .getDeclaredConstructor(URI.class, String.class, String.class, baseClass)
-                        .newInstance(proxyUri,
-                                clientConfig.proxy().username().get(),
-                                clientConfig.proxy().password().get(),
-                                baseFactory);
-            }
-            return (HttpClientFactory) proxyClass
-                    .getDeclaredConstructor(URI.class, baseClass)
-                    .newInstance(proxyUri, baseFactory);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(
-                    "Failed to create proxy factory. "
-                    + "Proxy wrapping is only supported with the Apache HTTP adapter.", e);
+    private static <T> T lookupBean(Class<T> type) {
+        ArcContainer container = Arc.container();
+        if (container == null) {
+            return null;
         }
+        var instance = container.select(type, Default.Literal.INSTANCE);
+        if (instance.isAmbiguous()) {
+            throw new IllegalStateException(
+                    "More than one " + type.getName() + " bean is defined; the OData client extension needs one");
+        }
+        return instance.isResolvable() ? instance.get() : null;
+    }
+
+    private static String propertyName(String clientName, String property) {
+        return ODataClientNames.isDefault(clientName)
+                ? "quarkus.odata-client." + property
+                : "quarkus.odata-client." + clientName + "." + property;
     }
 
     static ContentType resolveContentType(String format) {
@@ -223,5 +278,89 @@ public class ODataClientRecorder {
             case "APPLICATION_ATOM_XML" -> ContentType.APPLICATION_ATOM_XML;
             default -> ContentType.JSON;
         };
+    }
+
+    /**
+     * Decorates an {@link HttpClientFactory}: the HTTP clients it creates add the bearer token
+     * of the authenticator to every request. The token is asked for on each request.
+     */
+    static final class BearerTokenHttpClientFactory implements WrappingHttpClientFactory {
+
+        private final HttpClientFactory delegate;
+        private final String clientName;
+        private final ODataClientAuthenticator authenticator;
+
+        BearerTokenHttpClientFactory(
+                HttpClientFactory delegate, String clientName, ODataClientAuthenticator authenticator) {
+            this.delegate = delegate;
+            this.clientName = clientName;
+            this.authenticator = authenticator;
+        }
+
+        @Override
+        public HttpClientFactory getWrappedHttpClientFactory() {
+            return delegate;
+        }
+
+        @Override
+        public ODataHttpClient create(HttpMethod method, URI uri) {
+            return new BearerTokenHttpClient(delegate.create(method, uri), this);
+        }
+
+        @Override
+        public void close(ODataHttpClient httpClient) {
+            delegate.close(httpClient instanceof BearerTokenHttpClient bearer ? bearer.delegate : httpClient);
+        }
+
+        void authorize(ODataHttpRequest request) {
+            if (hasAuthorization(request)) {
+                // A header set explicitly on the request wins
+                return;
+            }
+            authenticator.bearerToken(clientName)
+                    .filter(token -> !token.isBlank())
+                    .ifPresent(token -> request.addHeader(AUTHORIZATION, "Bearer " + token));
+        }
+
+        private static boolean hasAuthorization(ODataHttpRequest request) {
+            Map<String, String> headers;
+            try {
+                headers = request.getAllHeaders();
+            } catch (UnsupportedOperationException e) {
+                return false;
+            }
+            return headers != null && headers.keySet().stream().anyMatch(AUTHORIZATION::equalsIgnoreCase);
+        }
+    }
+
+    /**
+     * An HTTP client adding the bearer token before delegating each request.
+     */
+    static final class BearerTokenHttpClient implements ODataHttpClient {
+
+        private final ODataHttpClient delegate;
+        private final BearerTokenHttpClientFactory factory;
+
+        BearerTokenHttpClient(ODataHttpClient delegate, BearerTokenHttpClientFactory factory) {
+            this.delegate = delegate;
+            this.factory = factory;
+        }
+
+        @Override
+        public ODataHttpResponse execute(ODataHttpRequest request) {
+            factory.authorize(request);
+            return delegate.execute(request);
+        }
+
+        @Override
+        public CompletableFuture<ODataHttpResponse> executeAsync(ODataHttpRequest request) {
+            factory.authorize(request);
+            return delegate.executeAsync(request);
+        }
+
+        @Override
+        public void close() throws IOException {
+            delegate.close();
+        }
     }
 }

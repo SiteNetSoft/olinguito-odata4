@@ -18,7 +18,6 @@
 package org.sitenetsoft.olinguito.client.adapter.quarkus.runtime;
 
 import java.util.Map;
-import java.util.Optional;
 
 import io.quarkus.runtime.annotations.ConfigDocMapKey;
 import io.quarkus.runtime.annotations.ConfigPhase;
@@ -30,7 +29,8 @@ import io.smallrye.config.WithUnnamedKey;
 
 /**
  * Build-time configuration for the OData client extension.
- * Supports multiple named clients via map-based configuration.
+ * Supports multiple named clients via map-based configuration. Everything except
+ * {@code enabled} is read at run time, see {@link ODataClientsRuntimeConfig}.
  */
 @ConfigMapping(prefix = "quarkus.odata-client")
 @ConfigRoot(phase = ConfigPhase.BUILD_AND_RUN_TIME_FIXED)
@@ -54,11 +54,5 @@ public interface ODataClientsBuildTimeConfig {
          */
         @WithDefault("true")
         boolean enabled();
-
-        /**
-         * The OData service root URL. When set, an {@code EdmEnabledODataClient}
-         * bean will be produced in addition to the standard {@code ODataClient}.
-         */
-        Optional<String> serviceRoot();
     }
 }

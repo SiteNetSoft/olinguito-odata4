@@ -17,58 +17,278 @@
  */
 package org.sitenetsoft.olinguito.client.adapter.quarkus.runtime;
 
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import io.quarkus.runtime.RuntimeValue;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.sitenetsoft.olinguito.client.api.EdmEnabledODataClient;
 import org.sitenetsoft.olinguito.client.api.ODataClient;
+import org.sitenetsoft.olinguito.client.api.http.HttpClientFactory;
+import org.sitenetsoft.olinguito.client.api.http.ODataHttpClient;
+import org.sitenetsoft.olinguito.client.api.http.ODataHttpRequest;
+import org.sitenetsoft.olinguito.client.api.http.ODataHttpResponse;
+import org.sitenetsoft.olinguito.client.api.http.WrappingHttpClientFactory;
+import org.sitenetsoft.olinguito.client.core.http.BasicAuthHttpClientFactory;
+import org.sitenetsoft.olinguito.client.core.http.DefaultHttpClientFactory;
+import org.sitenetsoft.olinguito.client.core.http.ProxyWrappingHttpClientFactory;
+import org.sitenetsoft.olinguito.commons.api.http.HttpMethod;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
  * Unit tests for {@link ODataClientRecorder}.
- * Note: Arc container is not available in unit tests, so user-provided
- * HttpClientFactory resolution is skipped gracefully.
+ * Note: the Arc container is not available in unit tests, so bean lookups find nothing and the
+ * composition is exercised through its static entry points.
  */
 class ODataClientRecorderTest {
 
-    private ODataClientRecorder recorder;
+    private static final URI SERVICE = URI.create("http://localhost:1/odata");
 
-    @BeforeEach
-    void setUp() {
-        recorder = new ODataClientRecorder();
+    private static ODataClientRecorder recorder(
+            Map<String, ODataClientsRuntimeConfig.ODataClientRuntimeConfig> clients) {
+        ODataClientsRuntimeConfig runtimeConfig = mock(ODataClientsRuntimeConfig.class);
+        when(runtimeConfig.clients()).thenReturn(clients);
+        return new ODataClientRecorder(new RuntimeValue<>(runtimeConfig));
+    }
+
+    private static ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig(
+            Optional<String> serviceRoot, boolean basicAuth, Optional<String> proxyUri) {
+        ODataClientsRuntimeConfig.ODataClientRuntimeConfig config =
+                mock(ODataClientsRuntimeConfig.ODataClientRuntimeConfig.class);
+        when(config.serviceRoot()).thenReturn(serviceRoot);
+        when(config.httpAdapter()).thenReturn("apache");
+        when(config.defaultPubFormat()).thenReturn("JSON");
+
+        ODataClientsRuntimeConfig.BasicAuthConfig basic = mock(ODataClientsRuntimeConfig.BasicAuthConfig.class);
+        when(basic.enabled()).thenReturn(basicAuth);
+        when(basic.username()).thenReturn(Optional.of("user"));
+        when(basic.password()).thenReturn(Optional.of("secret"));
+        when(config.basicAuth()).thenReturn(basic);
+
+        ODataClientsRuntimeConfig.ProxyConfig proxy = mock(ODataClientsRuntimeConfig.ProxyConfig.class);
+        when(proxy.enabled()).thenReturn(proxyUri.isPresent());
+        when(proxy.uri()).thenReturn(proxyUri);
+        when(proxy.username()).thenReturn(Optional.empty());
+        when(proxy.password()).thenReturn(Optional.empty());
+        when(config.proxy()).thenReturn(proxy);
+        return config;
     }
 
     @Test
     void testCreateClientReturnsNonNull() {
-        ODataClientsRuntimeConfig runtimeConfig = mock(ODataClientsRuntimeConfig.class);
-        when(runtimeConfig.clients()).thenReturn(Map.of());
-
-        RuntimeValue<ODataClient> result = recorder.createClient("<default>", runtimeConfig);
-        assertNotNull(result, "RuntimeValue should not be null");
-        assertNotNull(result.getValue(), "ODataClient should not be null");
+        ODataClient client = recorder(Map.of()).clientSupplier("<default>").get();
+        assertNotNull(client, "ODataClient should not be null");
     }
 
     @Test
     void testCreateClientWithMissingConfigEntry() {
-        ODataClientsRuntimeConfig runtimeConfig = mock(ODataClientsRuntimeConfig.class);
-        when(runtimeConfig.clients()).thenReturn(Map.of());
-
         // A client name not in the config map should not throw
-        assertDoesNotThrow(() -> recorder.createClient("nonexistent", runtimeConfig));
+        assertDoesNotThrow(() -> recorder(Map.of()).clientSupplier("nonexistent").get());
     }
 
     @Test
     void testCreateClientWithEmptyConfigMap() {
-        ODataClientsRuntimeConfig runtimeConfig = mock(ODataClientsRuntimeConfig.class);
-        when(runtimeConfig.clients()).thenReturn(Map.of());
+        ODataClient client = recorder(Map.of()).clientSupplier("<default>").get();
+        assertInstanceOf(DefaultHttpClientFactory.class, client.getConfiguration().getHttpClientFactory(),
+                "ODataClient should be created with the adapter default even with empty config");
+    }
 
-        RuntimeValue<ODataClient> result = recorder.createClient("<default>", runtimeConfig);
-        assertNotNull(result.getValue(), "ODataClient should be created even with empty config");
+    @Test
+    void edmEnabledClientUsesTheRuntimeServiceRoot() {
+        EdmEnabledODataClient client = recorder(Map.of("billing",
+                clientConfig(Optional.of("https://billing.example.com"), false, Optional.empty())))
+                .edmEnabledClientSupplier("billing").get();
+        assertEquals("https://billing.example.com", client.getServiceRoot());
+    }
+
+    @Test
+    void edmEnabledClientWithoutServiceRootFailsWithThePropertyName() {
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> recorder(Map.of()).edmEnabledClientSupplier("<default>").get());
+        assertTrue(e.getMessage().contains("quarkus.odata-client.service-root"), e.getMessage());
+
+        IllegalStateException named = assertThrows(IllegalStateException.class,
+                () -> recorder(Map.of()).edmEnabledClientSupplier("billing").get());
+        assertTrue(named.getMessage().contains("quarkus.odata-client.billing.service-root"), named.getMessage());
+    }
+
+    @Test
+    void userFactoryIsKeptWhenNothingElseIsConfigured() {
+        HttpClientFactory user = new DefaultHttpClientFactory();
+        assertSame(user, ODataClientRecorder.composeHttpClientFactory(
+                "<default>", new DefaultHttpClientFactory(), user,
+                clientConfig(Optional.empty(), false, Optional.empty())));
+        assertSame(user, ODataClientRecorder.composeHttpClientFactory(
+                "<default>", new DefaultHttpClientFactory(), user, null));
+    }
+
+    @Test
+    void basicAuthWithAUserFactoryFailsInsteadOfBeingDropped() {
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> ODataClientRecorder.composeHttpClientFactory(
+                        "<default>", new DefaultHttpClientFactory(), new DefaultHttpClientFactory(),
+                        clientConfig(Optional.empty(), true, Optional.empty())));
+        assertTrue(e.getMessage().contains("quarkus.odata-client.basic-auth.enabled"), e.getMessage());
+    }
+
+    @Test
+    void basicAuthWithoutUserFactoryUsesTheBasicAuthFactory() {
+        assertInstanceOf(BasicAuthHttpClientFactory.class, ODataClientRecorder.composeHttpClientFactory(
+                "<default>", new DefaultHttpClientFactory(), null,
+                clientConfig(Optional.empty(), true, Optional.empty())));
+    }
+
+    @Test
+    void proxyWrapsTheUserFactory() {
+        HttpClientFactory user = new DefaultHttpClientFactory();
+        HttpClientFactory composed = ODataClientRecorder.composeHttpClientFactory(
+                "<default>", new DefaultHttpClientFactory(), user,
+                clientConfig(Optional.empty(), false, Optional.of("http://proxy.example.com:3128")));
+        ProxyWrappingHttpClientFactory proxy = assertInstanceOf(ProxyWrappingHttpClientFactory.class, composed);
+        assertSame(user, proxy.getWrappedHttpClientFactory());
+    }
+
+    @Test
+    void proxyWithoutBasicAuthIsApplied() {
+        HttpClientFactory adapterDefault = new DefaultHttpClientFactory();
+        HttpClientFactory composed = ODataClientRecorder.composeHttpClientFactory(
+                "<default>", adapterDefault, null,
+                clientConfig(Optional.empty(), false, Optional.of("http://proxy.example.com:3128")));
+        ProxyWrappingHttpClientFactory proxy = assertInstanceOf(ProxyWrappingHttpClientFactory.class, composed);
+        assertSame(adapterDefault, proxy.getWrappedHttpClientFactory());
+    }
+
+    @Test
+    void proxyWrapsTheBasicAuthFactory() {
+        HttpClientFactory composed = ODataClientRecorder.composeHttpClientFactory(
+                "<default>", new DefaultHttpClientFactory(), null,
+                clientConfig(Optional.empty(), true, Optional.of("http://proxy.example.com:3128")));
+        ProxyWrappingHttpClientFactory proxy = assertInstanceOf(ProxyWrappingHttpClientFactory.class, composed);
+        assertInstanceOf(BasicAuthHttpClientFactory.class, proxy.getWrappedHttpClientFactory());
+    }
+
+    @Test
+    void proxyOverANonApacheFactoryFailsInsteadOfBeingDropped() {
+        HttpClientFactory user = new RecordingFactory();
+        assertThrows(IllegalStateException.class, () -> ODataClientRecorder.composeHttpClientFactory(
+                "<default>", new DefaultHttpClientFactory(), user,
+                clientConfig(Optional.empty(), false, Optional.of("http://proxy.example.com:3128"))));
+    }
+
+    @Test
+    void noAuthenticatorLeavesTheFactoryUnchanged() {
+        HttpClientFactory factory = new RecordingFactory();
+        assertSame(factory, ODataClientRecorder.withAuthenticator(factory, "<default>", null));
+    }
+
+    @Test
+    void authenticatorTokenIsAddedOnEveryRequestAndTheDelegateIsKept() {
+        RecordingFactory user = new RecordingFactory();
+        List<String> tokens = new ArrayList<>(List.of("tok-1", "tok-2"));
+        List<String> askedFor = new ArrayList<>();
+        HttpClientFactory factory = ODataClientRecorder.withAuthenticator(user, "billing", name -> {
+            askedFor.add(name);
+            return Optional.of(tokens.remove(0));
+        });
+        assertSame(user, assertInstanceOf(WrappingHttpClientFactory.class, factory).getWrappedHttpClientFactory());
+
+        ODataHttpClient client = factory.create(HttpMethod.GET, SERVICE);
+        FakeRequest first = new FakeRequest();
+        FakeRequest second = new FakeRequest();
+        client.execute(first);
+        client.execute(second);
+
+        assertEquals("Bearer tok-1", first.headers.get("Authorization"));
+        assertEquals("Bearer tok-2", second.headers.get("Authorization"), "the token is not cached");
+        assertEquals(List.of("billing", "billing"), askedFor);
+        assertEquals(List.of(first, second), user.client.executed, "the user factory's client sends the requests");
+
+        factory.close(client);
+        assertTrue(user.closed.contains(user.client), "close reaches the delegate's own client");
+    }
+
+    @Test
+    void emptyTokenSendsNoAuthorizationHeader() {
+        RecordingFactory user = new RecordingFactory();
+        HttpClientFactory factory = ODataClientRecorder.withAuthenticator(user, "<default>", name -> Optional.empty());
+        FakeRequest request = new FakeRequest();
+        factory.create(HttpMethod.GET, SERVICE).execute(request);
+        assertTrue(request.headers.isEmpty(), "no token, no header");
+    }
+
+    @Test
+    void explicitAuthorizationHeaderOnTheRequestWins() {
+        HttpClientFactory factory = ODataClientRecorder.withAuthenticator(
+                new RecordingFactory(), "<default>", name -> Optional.of("tok-123"));
+        FakeRequest request = new FakeRequest();
+        request.addHeader("authorization", "Basic abc");
+        factory.create(HttpMethod.GET, SERVICE).execute(request);
+        assertEquals(Map.of("authorization", "Basic abc"), request.headers);
+    }
+
+    /** A factory recording the client it creates and the clients it is asked to close. */
+    private static final class RecordingFactory implements HttpClientFactory {
+        final RecordingClient client = new RecordingClient();
+        final List<ODataHttpClient> closed = new ArrayList<>();
+
+        @Override
+        public ODataHttpClient create(HttpMethod method, URI uri) {
+            return client;
+        }
+
+        @Override
+        public void close(ODataHttpClient httpClient) {
+            closed.add(httpClient);
+        }
+    }
+
+    /** A client recording the requests it executes. */
+    private static final class RecordingClient implements ODataHttpClient {
+        final List<ODataHttpRequest> executed = new ArrayList<>();
+
+        @Override
+        public ODataHttpResponse execute(ODataHttpRequest request) {
+            executed.add(request);
+            return null;
+        }
+
+        @Override
+        public void close() {
+            // nothing to release
+        }
+    }
+
+    /** A request keeping its headers in a map. */
+    private static final class FakeRequest implements ODataHttpRequest {
+        final Map<String, String> headers = new LinkedHashMap<>();
+
+        @Override
+        public URI getURI() {
+            return SERVICE;
+        }
+
+        @Override
+        public void addHeader(String name, String value) {
+            headers.put(name, value);
+        }
+
+        @Override
+        public Map<String, String> getAllHeaders() {
+            return headers;
+        }
     }
 }

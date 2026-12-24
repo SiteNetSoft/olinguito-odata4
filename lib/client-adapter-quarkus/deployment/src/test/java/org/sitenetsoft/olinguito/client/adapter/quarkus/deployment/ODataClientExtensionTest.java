@@ -15,21 +15,26 @@
  */
 package org.sitenetsoft.olinguito.client.adapter.quarkus.deployment;
 
-import io.quarkus.test.QuarkusUnitTest;
+import jakarta.inject.Inject;
 
-import org.junit.jupiter.api.Disabled;
+import io.quarkus.test.QuarkusUnitTest;
+import io.smallrye.common.annotation.Identifier;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.sitenetsoft.olinguito.client.api.EdmEnabledODataClient;
+import org.sitenetsoft.olinguito.client.api.ODataClient;
+import org.sitenetsoft.olinguito.client.api.http.WrappingHttpClientFactory;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 
 /**
- * Integration tests for the OData client Quarkus extension.
- * <p>
- * Disabled: ODataClientProcessor consumes runtime config in a build step.
- * Needs refactoring to use RuntimeValue&lt;ODataClientsRuntimeConfig&gt; in a @Recorder constructor.
+ * Integration tests for the OData client Quarkus extension: the application builds and boots
+ * with one configured default client and one named client.
  */
-@Disabled("ODataClientProcessor build step consumes runtime config directly - needs @Recorder refactoring")
 class ODataClientExtensionTest {
 
     @RegisterExtension
@@ -37,8 +42,41 @@ class ODataClientExtensionTest {
             .withApplicationRoot(jar -> jar
                     .addAsResource("application.properties"));
 
+    @Inject
+    ODataClient client;
+
+    @Inject
+    EdmEnabledODataClient edmClient;
+
+    @Inject
+    @Identifier("billing")
+    ODataClient billingClient;
+
+    @Inject
+    @Identifier("billing")
+    EdmEnabledODataClient billingEdmClient;
+
     @Test
     void testExtensionLoads() {
-        assertTrue(true, "Extension should load without errors");
+        assertNotNull(client, "the default ODataClient is injectable");
+        assertNotNull(client.getConfiguration(), "the default ODataClient is configured");
+    }
+
+    @Test
+    void serviceRootComesFromConfiguration() {
+        assertEquals("https://test.example.com", edmClient.getServiceRoot());
+    }
+
+    @Test
+    void namedClientDeclaredByRunTimePropertiesOnly() {
+        assertNotNull(billingClient, "the named ODataClient is injectable");
+        assertNotSame(client, billingClient, "the named client is its own instance");
+        assertEquals("https://billing.example.com", billingEdmClient.getServiceRoot());
+    }
+
+    @Test
+    void noAuthenticatorBeanMeansNoBearerDecorator() {
+        assertFalse(client.getConfiguration().getHttpClientFactory() instanceof WrappingHttpClientFactory,
+                "without an ODataClientAuthenticator bean the adapter factory is used as is");
     }
 }
