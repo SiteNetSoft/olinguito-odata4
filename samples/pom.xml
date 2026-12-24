@@ -39,6 +39,8 @@
   </modules>
 
   <properties>
+    <!-- test support, not published to Maven Central -->
+    <maven.deploy.skip>true</maven.deploy.skip>
     <sonar.skip>true</sonar.skip>
   </properties>
 

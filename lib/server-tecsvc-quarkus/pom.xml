@@ -35,6 +35,11 @@
     <name>Olinguito :: Server :: TecSvc :: Quarkus</name>
     <description>Technical Service implementation for Quarkus extension testing</description>
 
+    <properties>
+        <!-- test support, not published to Maven Central -->
+        <maven.deploy.skip>true</maven.deploy.skip>
+    </properties>
+
     <dependencyManagement>
         <dependencies>
             <!-- Vert.x BOM before Quarkus BOM to override CVE-2026-1002 fix -->

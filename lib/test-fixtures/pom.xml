@@ -34,4 +34,9 @@
         <relativePath>..</relativePath>
     </parent>
 
+    <properties>
+        <!-- test support, not published to Maven Central -->
+        <maven.deploy.skip>true</maven.deploy.skip>
+    </properties>
+
 </project>

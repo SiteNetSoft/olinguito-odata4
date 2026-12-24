@@ -37,6 +37,8 @@
   </parent>
 
   <properties>
+    <!-- test support, not published to Maven Central -->
+    <maven.deploy.skip>true</maven.deploy.skip>
     <jacoco.skip>true</jacoco.skip>
     <sonar.skip>true</sonar.skip>
     <project-web-app-dir>${project.build.directory}/${project.build.finalName}</project-web-app-dir>

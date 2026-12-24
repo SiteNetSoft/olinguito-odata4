@@ -5,6 +5,7 @@
 .idea
 target
 bin
+!/bin/
 *.iml
 *.bak
 classes

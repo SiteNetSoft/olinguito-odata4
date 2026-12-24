@@ -9,7 +9,7 @@
 
 A Java library for building and consuming OData V4.0 services. Olinguito is a community-maintained fork of Apache Olingo, providing both client and server implementations.
 
-**Supported specification:** [OData 4.0](http://www.odata.org/documentation/odata-version-4-0/)
+**Supported specification:** [OData 4.0](http://www.odata.org/documentation/odata-version-4-0/) and the OData 4.01 Minimal and Intermediate conformance levels
 
 ## Quick Start
 
@@ -18,7 +18,7 @@ A Java library for building and consuming OData V4.0 services. Olinguito is a co
 ```xml
 <dependency>
     <groupId>org.sitenetsoft.olinguito</groupId>
-    <artifactId>odata-server-adapter-servlet</artifactId>
+    <artifactId>server-adapter-servlet</artifactId>
     <version>${olinguito.version}</version>
 </dependency>
 ```
@@ -38,7 +38,7 @@ A Java library for building and consuming OData V4.0 services. Olinguito is a co
 ```xml
 <dependency>
     <groupId>org.sitenetsoft.olinguito</groupId>
-    <artifactId>odata-server-adapter-quarkus</artifactId>
+    <artifactId>server-adapter-quarkus</artifactId>
     <version>${olinguito.version}</version>
 </dependency>
 ```

@@ -26,7 +26,7 @@
   <artifactId>odata-dist-client-lib</artifactId>
   <packaging>pom</packaging>
 
-  <name>Olingo-OData-Client-for-Java</name>
+  <name>olinguito-odata4-client</name>
 
   <parent>
     <groupId>org.sitenetsoft.olinguito</groupId>

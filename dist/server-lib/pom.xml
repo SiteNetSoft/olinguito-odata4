@@ -26,7 +26,7 @@
   <artifactId>odata-dist-server-lib</artifactId>
   <packaging>pom</packaging>
 
-  <name>Olingo-OData-Server-for-Java</name>
+  <name>olinguito-odata4-server</name>
 
   <parent>
     <groupId>org.sitenetsoft.olinguito</groupId>

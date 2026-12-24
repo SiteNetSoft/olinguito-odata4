@@ -26,7 +26,7 @@
   <artifactId>odata-dist-javadoc</artifactId>
   <packaging>pom</packaging>
 
-  <name>Olingo-OData-JavaDoc</name>
+  <name>olinguito-odata4-javadoc</name>
 
   <parent>
     <groupId>org.sitenetsoft.olinguito</groupId>
