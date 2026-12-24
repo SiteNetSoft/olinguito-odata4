@@ -17,6 +17,7 @@
  * under the License.
  *
  * Copyright 2026 SiteNetSoft - Modernized instanceof to pattern matching
+ * Copyright 2026 SiteNetSoft - Review 2026-12-16: NaN/INF as strings, delta link only on the last page
  */
 package org.sitenetsoft.olinguito.server.core.serializer.json;
 
@@ -152,7 +153,8 @@ public class EdmAssistedJsonSerializer implements EdmAssistedSerializer {
         json.writeNumberField(constants.getCount(), entityCollection.getCount());
       }
     }
-    if (entityCollection.getDeltaLink() != null) {
+    // the delta link belongs to the last page only ([OData-JSON] section 4.5.6)
+    if (entityCollection.getDeltaLink() != null && entityCollection.getNext() == null) {
       json.writeStringField(constants.getDeltaLink(), entityCollection.getDeltaLink().toASCIIString());
     }
 
@@ -339,7 +341,7 @@ public class EdmAssistedJsonSerializer implements EdmAssistedSerializer {
               && type != EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Decimal)) {
         json.writeString(serialized);
       } else {
-        json.writeNumber(serialized);
+        ODataJsonSerializer.writeNumber(json, serialized);
       }
     }
   }

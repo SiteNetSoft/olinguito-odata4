@@ -18,6 +18,7 @@
  *
  * Copyright 2026 SiteNetSoft - Replaced O(N²) property lookup with HashMap (OLINGO-1625)
  * Copyright 2026 SiteNetSoft - Narrowed catch(Exception) to SerializerException
+ * Copyright 2026 SiteNetSoft - Review 2026-12-16: NaN/INF as strings, generator closed on every path
  */
 package org.sitenetsoft.olinguito.server.core.serializer.json;
 
@@ -98,25 +99,26 @@ public class JsonDeltaSerializer implements EdmDeltaSerializer {
     try {
       CircleStreamBuffer buffer = new CircleStreamBuffer();
       outputStream = buffer.getOutputStream();
-      JsonGenerator json = new JsonFactory().createGenerator(outputStream);
-      boolean pagination = false;
-      json.writeStartObject();
+      try (JsonGenerator json = new JsonFactory().createGenerator(outputStream)) {
+        boolean pagination = false;
+        json.writeStartObject();
 
-      final ContextURL contextURL = checkContextURL(options == null ? null : options.getContextURL());
-      writeContextURL(contextURL, json);
+        final ContextURL contextURL = checkContextURL(options == null ? null : options.getContextURL());
+        writeContextURL(contextURL, json);
 
-      if (options != null && options.getCount() != null && options.getCount().getValue()) {
-        writeInlineCount(delta.getCount(), json);
+        if (options != null && options.getCount() != null && options.getCount().getValue()) {
+          writeInlineCount(delta.getCount(), json);
+        }
+        json.writeFieldName(Constants.VALUE);
+        writeEntitySet(metadata, referencedEntityType, delta, options, json);
+
+        pagination = writeNextLink(delta, json);
+        writeDeltaLink(delta, json, pagination);
+
+        json.close();
+        outputStream.close();
+        return SerializerResultImpl.with().content(buffer.getInputStream()).build();
       }
-      json.writeFieldName(Constants.VALUE);
-      writeEntitySet(metadata, referencedEntityType, delta, options, json);
-
-      pagination = writeNextLink(delta, json);
-      writeDeltaLink(delta, json, pagination);
-
-      json.close();
-      outputStream.close();
-      return SerializerResultImpl.with().content(buffer.getInputStream()).build();
     } catch (final IOException e) {
       cachedException =
           new SerializerException(IO_EXCEPTION_TEXT, e, SerializerException.MessageKeys.IO_EXCEPTION);
@@ -404,7 +406,7 @@ public class JsonDeltaSerializer implements EdmDeltaSerializer {
         || (type == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Decimal)
             || type == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Int64))
             && !isIEEE754Compatible) {
-      json.writeNumber(value);
+      ODataJsonSerializer.writeNumber(json, value);
     } else if (type == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Stream)) {
       if (primitiveValue instanceof Link stream) {
         if (!isODataMetadataNone) {

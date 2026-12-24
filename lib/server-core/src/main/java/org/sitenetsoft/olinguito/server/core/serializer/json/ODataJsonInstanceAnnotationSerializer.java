@@ -21,6 +21,7 @@
  * Copyright 2026 SiteNetSoft - Added overloaded
  * writeInstanceAnnotationsOnProperties for standalone property
  * serialization (OLINGO-1611)
+ * Copyright 2026 SiteNetSoft - Review 2026-12-16: entity annotation type control information, NaN/INF as strings
  */
 package org.sitenetsoft.olinguito.server.core.serializer.json;
 
@@ -70,7 +71,10 @@ public class ODataJsonInstanceAnnotationSerializer {
 			throws IOException, SerializerException {
 		for (Annotation annotation : annotations) {
 			if (isODataMetadataFull) {
-				json.writeStringField(constants.getType(), "#" + annotation.getType());
+				// the annotation's own type control information ([OData-JSON] section 20): a bare
+				// "@odata.type" here would be a second member of that name, replacing the entity's type
+				json.writeStringField("@" + annotation.getTerm() + constants.getType(),
+						"#" + annotation.getType());
 			}
 			json.writeFieldName("@" + annotation.getTerm());
 			writeInstanceAnnotation(json, annotation, "");
@@ -204,7 +208,7 @@ public class ODataJsonInstanceAnnotationSerializer {
 				|| (type == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Decimal)
 				|| type == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Int64))
 						&& !isIEEE754Compatible) {
-			json.writeNumber(value);
+			ODataJsonSerializer.writeNumber(json, value);
 		} else if (type == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Stream)) {
 			if (primitiveValue instanceof Link stream) {
 				if (!isODataMetadataNone) {

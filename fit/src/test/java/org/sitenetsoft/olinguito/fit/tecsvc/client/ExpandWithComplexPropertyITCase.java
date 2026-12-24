@@ -15,6 +15,8 @@
  * KIND, either express or implied. See the License for the
  * specific language governing permissions and limitations
  * under the License.
+ *
+ * Copyright 2026 SiteNetSoft - Review 2026-12-16: an entity reference carries no media control information
  */
 package org.sitenetsoft.olinguito.fit.tecsvc.client;
 
@@ -333,9 +335,12 @@ public class ExpandWithComplexPropertyITCase extends AbstractParamTecSvcITCase {
           property.getComplexValue().getAnnotations().get(0).getPrimitiveValue().toValue());
       property = innerComplexValue.get("NavPropertyETMediaOne");
       assertNotNull(property);
-      assertEquals("odata.id", property.getComplexValue().getAnnotations().get(3).getTerm());
+      // [OData-JSON] section 14: an entity reference carries its id and no other control
+      // information - no media etag, content type or media links, even for a media entity
+      assertEquals(1, property.getComplexValue().getAnnotations().size());
+      assertEquals("odata.id", property.getComplexValue().getAnnotations().get(0).getTerm());
       assertEquals(String.valueOf("ESMedia(2)"), 
-          property.getComplexValue().getAnnotations().get(3).getPrimitiveValue().toValue());
+          property.getComplexValue().getAnnotations().get(0).getPrimitiveValue().toValue());
     } else {
       link = innerComplexValue.getNavigationLink("NavPropertyETTwoKeyNavOne");
       assertNotNull(link);

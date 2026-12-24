@@ -28,6 +28,7 @@
  * Copyright 2026 SiteNetSoft - OLINGO-1505: Tests for stream-property media links at metadata=minimal
  * Copyright 2026 SiteNetSoft - Pin instance annotations and omit-values=nulls on stream properties
  * Copyright 2026 SiteNetSoft - Re-point the omit-values stream pin at full metadata (fix round 1)
+ * Copyright 2026 SiteNetSoft - Review 2026-12-16: a wrong stored value is not echoed in the message
  */
 package org.sitenetsoft.olinguito.server.core.serializer.json;
 
@@ -724,7 +725,8 @@ class ODataJsonSerializerTest {
       Assertions.assertEquals(SerializerException.MessageKeys.WRONG_PROPERTY_VALUE, e.getMessageKey());
       final String message = e.getLocalizedMessage();
       MatcherAssert.assertThat(message, CoreMatchers.containsString("PropertyInt16"));
-      MatcherAssert.assertThat(message, CoreMatchers.containsString("false"));
+      // the stored value is not echoed to the client (review 2026-12-16, JSON serializer I7)
+      MatcherAssert.assertThat(message, CoreMatchers.not(CoreMatchers.containsString("false")));
     }
   }
 

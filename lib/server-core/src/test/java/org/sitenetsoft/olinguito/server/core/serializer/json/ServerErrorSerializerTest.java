@@ -18,15 +18,18 @@
  *
  * Copyright 2026 SiteNetSoft - Replaced Apache Commons with Java standard library
  * Copyright 2026 SiteNetSoft - Reduced test method visibility
+ * Copyright 2026 SiteNetSoft - Nested additional-property objects keep their name; non-JSON values as strings
  */
 package org.sitenetsoft.olinguito.server.core.serializer.json;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -41,6 +44,7 @@ import org.sitenetsoft.olinguito.server.api.serializer.ODataSerializer;
 import org.sitenetsoft.olinguito.server.api.serializer.SerializerException;
 import org.junit.jupiter.api.Test;
 
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeType;
@@ -180,5 +184,24 @@ class ServerErrorSerializerTest {
     assertEquals(1, tree.get("@Common.additionalTargets").size());
     assertEquals("targetDetail", tree.get("@Common.additionalTargets").get(0).get("targetDetail").textValue());
     assertEquals("url", tree.get("@Common.longtextUrl").textValue());
+  }
+
+  @Test
+  void nestedAdditionalPropertyObjectKeepsItsName() throws Exception {
+    final Map<String, Object> innerError = new HashMap<>();
+    innerError.put("trace", "t-1");
+    innerError.put("when", Instant.parse("2026-12-16T00:00:00Z"));
+    final Map<String, Object> additional = new HashMap<>();
+    additional.put("innererror", innerError);
+    final ODataServerError error = new ODataServerError().setCode("C").setMessage("M")
+        .setAdditionalProperties(additional);
+    final InputStream stream = ser.error(error).getContent();
+    final JsonNode tree = new ObjectMapper().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+        .readTree(stream).get("error");
+    assertNotNull(tree.get("innererror"), tree.toString());
+    assertEquals("t-1", tree.get("innererror").get("trace").textValue());
+    // a value Jackson cannot write without a codec is written as its string form instead of failing
+    assertEquals("2026-12-16T00:00:00Z", tree.get("innererror").get("when").textValue());
+    assertNull(tree.get("trace"));
   }
 }

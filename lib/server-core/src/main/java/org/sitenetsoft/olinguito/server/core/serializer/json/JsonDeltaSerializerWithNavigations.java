@@ -19,6 +19,7 @@
  * Copyright 2026 SiteNetSoft - Replaced O(N²) property lookup with HashMap (OLINGO-1625)
  * Copyright 2026 SiteNetSoft - Narrowed catch(Exception) to SerializerException
  * Copyright 2026 SiteNetSoft - OLINGO-1305: Thread linked/expand through complex value writing
+ * Copyright 2026 SiteNetSoft - Review 2026-12-16: NaN/INF as strings
  */
 package org.sitenetsoft.olinguito.server.core.serializer.json;
 
@@ -471,7 +472,7 @@ public class JsonDeltaSerializerWithNavigations implements EdmDeltaSerializer {
         || (type == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Decimal)
             || type == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Int64))
             && !isIEEE754Compatible) {
-      json.writeNumber(value);
+      ODataJsonSerializer.writeNumber(json, value);
     } else if (type == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Stream)) {
       if (primitiveValue instanceof Link stream) {
         if (!isODataMetadataNone) {

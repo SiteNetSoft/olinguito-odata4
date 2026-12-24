@@ -17,6 +17,7 @@
  * under the License.
  *
  * Copyright 2026 SiteNetSoft - Stream collection-valued properties (primitive and complex) as JSON
+ * Copyright 2026 SiteNetSoft - Review 2026-12-16: log a streamed serializer error that no callback handles
  */
 package org.sitenetsoft.olinguito.server.core;
 
@@ -57,6 +58,7 @@ import org.sitenetsoft.olinguito.server.core.serializer.xml.ODataXmlSerializer;
  * org.sitenetsoft.olinguito.server.api.ODataContentWriteErrorCallback is called.
  */
 public class ODataWritableContent implements ODataContent {
+  private static final System.Logger LOG = System.getLogger(ODataWritableContent.class.getName());
   private StreamContent streamContent;
 
   private static abstract class StreamContent {
@@ -106,6 +108,10 @@ public class ODataWritableContent implements ODataContent {
         if (errorCallback != null) {
           final WriteErrorContext errorContext = new WriteErrorContext(e);
           errorCallback.handleError(errorContext, Channels.newChannel(out));
+        } else {
+          // The status line is gone and the body stays incomplete ([OData-Protocol] section 9.4);
+          // without a callback this log line is the only trace of the failure on the server.
+          LOG.log(System.Logger.Level.ERROR, "Streamed OData response aborted by a serializer error", e);
         }
       }
     }

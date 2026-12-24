@@ -36,9 +36,15 @@
  * the computed ones, not only at metadata=full
  * Copyright 2026 SiteNetSoft - Tier 8 Wave 3: inline count for a counted collection property
  * Copyright 2026 SiteNetSoft - Tier 8 Wave 4: write computed properties, including on closed types
+ * Copyright 2026 SiteNetSoft - Review 2026-12-16: NaN/INF as strings, type definitions as their underlying
+ * type, expanded entity ids from the binding target, metadata=full type control information, delta link
+ * only on the last page, streamed results (computed properties, eager context URL check, generator
+ * closed without completing the payload), null and mistyped complex collection items, entity references
+ * without etag or media control information
  */
 package org.sitenetsoft.olinguito.server.core.serializer.json;
 
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.math.BigDecimal;
@@ -69,8 +75,11 @@ import org.sitenetsoft.olinguito.commons.api.data.Operation;
 import org.sitenetsoft.olinguito.commons.api.data.Property;
 import org.sitenetsoft.olinguito.commons.api.data.PropertyIterator;
 import org.sitenetsoft.olinguito.commons.api.data.ValueType;
+import org.sitenetsoft.olinguito.commons.api.edm.EdmBindingTarget;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmComplexType;
+import org.sitenetsoft.olinguito.commons.api.edm.EdmEntityContainer;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmEntitySet;
+import org.sitenetsoft.olinguito.commons.api.edm.EdmException;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmEntityType;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmNavigationProperty;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmPrimitiveType;
@@ -79,6 +88,7 @@ import org.sitenetsoft.olinguito.commons.api.edm.EdmPrimitiveTypeKind;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmProperty;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmStructuredType;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmType;
+import org.sitenetsoft.olinguito.commons.api.edm.EdmTypeDefinition;
 import org.sitenetsoft.olinguito.commons.api.edm.FullQualifiedName;
 import org.sitenetsoft.olinguito.commons.api.edm.constants.EdmTypeKind;
 import org.sitenetsoft.olinguito.commons.api.edm.geo.ComposedGeospatial;
@@ -285,7 +295,7 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
       json.writeStartObject();
 
       final ContextURL contextURL = checkContextURL(options == null ? null : options.getContextURL());
-      String name = contextURL == null ? null:contextURL.getEntitySetOrSingletonOrType();
+      String name = entityIdBase(metadata, contextURL);
       writeContextURL(contextURL, json);
 
       writeMetadataETag(metadata, json);
@@ -301,7 +311,7 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
         writeEntitySet(metadata, entityType, entitySet,
             options.getExpand(), null, options.getSelect(), options.getWriteOnlyReferences(), null, name, json);
       }
-      writeNextLink(entitySet, json, pagination);
+      pagination = writeNextLink(entitySet, json, pagination);
       writeDeltaLink(entitySet, json, pagination);
 
       json.close();
@@ -318,7 +328,9 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
   @Override
   public SerializerStreamResult entityCollectionStreamed(ServiceMetadata metadata, EdmEntityType entityType,
       EntityIterator entities, EntityCollectionSerializerOptions options) throws SerializerException {
-
+    // Fail now, while the handler can still turn the exception into an error response; inside
+    // ODataContent.write the status line has already been sent.
+    checkContextURL(options == null ? null : options.getContextURL());
     return ODataWritableContent.with(entities, entityType, this, metadata, options).build();
   }
 
@@ -329,9 +341,12 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
 
     SerializerException cachedException;
     boolean pagination = false;
+    computedPropertyNames = computedPropertyNames(options);
     omitNulls = options != null && options.isOmitNulls();
+    final DiscardableOutputStream target = new DiscardableOutputStream(outputStream);
+    JsonGenerator json = null;
     try {
-      JsonGenerator json = new JsonFactory().createGenerator(outputStream);
+      json = new JsonFactory().createGenerator(target);
       json.writeStartObject();
 
       final ContextURL contextURL = checkContextURL(options == null ? null : options.getContextURL());
@@ -343,7 +358,7 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
         writeInlineCount("", entitySet.getCount(), json);
       }
       json.writeFieldName(Constants.VALUE);
-      String name =  contextURL == null ? null:contextURL.getEntitySetOrSingletonOrType() ;
+      String name = entityIdBase(metadata, contextURL);
       if (options == null) {
         writeEntitySet(metadata, entityType, entitySet, null, null, null, false, null, name, json);
       } else {
@@ -354,10 +369,73 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
       writeNextLink(entitySet, json, pagination);
 
       json.close();
+      json = null;
     } catch (final IOException | IllegalArgumentException e) {
       cachedException =
           new SerializerException(IO_EXCEPTION_TEXT, e, SerializerException.MessageKeys.IO_EXCEPTION);
       throw cachedException;
+    } finally {
+      closeIncomplete(json, target);
+    }
+  }
+
+  /**
+   * Releases a generator that writes straight onto the response after a failure, without completing
+   * the payload: closing a generator normally appends the missing closing brackets and flushes, which
+   * would turn a truncated body into well-formed JSON that a client could mistake for the whole
+   * result ([OData-Protocol] section 9.4 requires an in-stream error to leave the payload malformed).
+   * The bytes still in the generator's buffer are dropped, and the response stream stays open for a
+   * registered {@link org.sitenetsoft.olinguito.server.api.ODataContentWriteErrorCallback}.
+   */
+  private static void closeIncomplete(final JsonGenerator json, final DiscardableOutputStream target) {
+    if (json != null) {
+      target.discard();
+      try {
+        json.close();
+      } catch (final IOException e) {
+        // nothing reaches the response any more; the original failure is being reported
+      }
+    }
+  }
+
+  /** An output stream that can be cut off from its target, so that closing a writer cannot reach it. */
+  private static final class DiscardableOutputStream extends FilterOutputStream {
+    private boolean discarded;
+
+    DiscardableOutputStream(final OutputStream target) {
+      super(target);
+    }
+
+    void discard() {
+      discarded = true;
+    }
+
+    @Override
+    public void write(final int b) throws IOException {
+      if (!discarded) {
+        out.write(b);
+      }
+    }
+
+    @Override
+    public void write(final byte[] b, final int off, final int len) throws IOException {
+      if (!discarded) {
+        out.write(b, off, len);
+      }
+    }
+
+    @Override
+    public void flush() throws IOException {
+      if (!discarded) {
+        out.flush();
+      }
+    }
+
+    @Override
+    public void close() throws IOException {
+      if (!discarded) {
+        out.close();
+      }
     }
   }
 
@@ -365,6 +443,7 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
   public SerializerStreamResult primitiveCollectionStreamed(final ServiceMetadata metadata,
       final EdmPrimitiveType type, final PropertyIterator properties,
       final PrimitiveSerializerOptions options) throws SerializerException {
+    checkContextURL(options == null ? null : options.getContextURL());
     return ODataWritableContent.with(properties, type, this, metadata, options).build();
   }
 
@@ -372,6 +451,7 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
   public SerializerStreamResult complexCollectionStreamed(final ServiceMetadata metadata,
       final EdmComplexType type, final PropertyIterator properties,
       final ComplexSerializerOptions options) throws SerializerException {
+    checkContextURL(options == null ? null : options.getContextURL());
     return ODataWritableContent.with(properties, type, this, metadata, options).build();
   }
 
@@ -393,8 +473,10 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
     // PrimitiveSerializerOptions has no omit-values option; reset the shared omitNulls field so it
     // cannot leak in from a prior entity()/entityCollection() call on this same instance.
     omitNulls = false;
+    final DiscardableOutputStream target = new DiscardableOutputStream(outputStream);
+    JsonGenerator json = null;
     try {
-      final JsonGenerator json = new JsonFactory().createGenerator(outputStream);
+      json = new JsonFactory().createGenerator(target);
       json.writeStartObject();
       writeContextURL(checkContextURL(options == null ? null : options.getContextURL()), json);
       writeMetadataETag(metadata, json);
@@ -422,8 +504,11 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
       }
       json.writeEndObject();
       json.close();
+      json = null;
     } catch (final IOException | IllegalArgumentException e) {
       throw new SerializerException(IO_EXCEPTION_TEXT, e, SerializerException.MessageKeys.IO_EXCEPTION);
+    } finally {
+      closeIncomplete(json, target);
     }
   }
 
@@ -440,8 +525,10 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
       final OutputStream outputStream) throws SerializerException {
     // ComplexSerializerOptions has no omit-values option; same reset obligation as above.
     omitNulls = false;
+    final DiscardableOutputStream target = new DiscardableOutputStream(outputStream);
+    JsonGenerator json = null;
     try {
-      final JsonGenerator json = new JsonFactory().createGenerator(outputStream);
+      json = new JsonFactory().createGenerator(target);
       json.writeStartObject();
       writeContextURL(checkContextURL(options == null ? null : options.getContextURL()), json);
       writeMetadataETag(metadata, json);
@@ -473,8 +560,11 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
       }
       json.writeEndObject();
       json.close();
+      json = null;
     } catch (final IOException | IllegalArgumentException e) {
       throw new SerializerException(IO_EXCEPTION_TEXT, e, SerializerException.MessageKeys.IO_EXCEPTION);
+    } finally {
+      closeIncomplete(json, target);
     }
   }
 
@@ -490,7 +580,7 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
     CircleStreamBuffer buffer = new CircleStreamBuffer();
     outputStream = buffer.getOutputStream();
     try (JsonGenerator json = new JsonFactory().createGenerator(outputStream)) {
-      String name =  contextURL == null ? null:contextURL.getEntitySetOrSingletonOrType();
+      String name = entityIdBase(metadata, contextURL);
       writeEntity(metadata, entityType, entity, contextURL,
           options == null ? null : options.getExpand(),
           null,
@@ -569,6 +659,73 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
     return entity == null || entity.getId() == null ? null : entity.getId().toASCIIString();
   }
 
+  /**
+   * The base an id is computed against for entities of the response's top level: the context URL's
+   * entity set, singleton or path. A context URL that names only an entity type - a function or an
+   * action returning entities without an entity set - gives none: such entities are not addressable
+   * ([OData-JSON] section 4.5.8: transient entities), so no id may be made up from the type name.
+   */
+  private static String entityIdBase(final ServiceMetadata metadata, final ContextURL contextURL) {
+    final String name = contextURL == null ? null : contextURL.getEntitySetOrSingletonOrType();
+    if (name == null || metadata == null || metadata.getEdm() == null
+        || name.indexOf('.') < 0 || name.indexOf('/') >= 0 || name.indexOf('(') >= 0) {
+      return name;
+    }
+    try {
+      return metadata.getEdm().getEntityType(new FullQualifiedName(name)) == null ? name : null;
+    } catch (final EdmException | IllegalArgumentException e) {
+      return name;
+    }
+  }
+
+  /**
+   * The entity set or singleton the entities of an expanded navigation property belong to, resolved
+   * through the navigation property binding of {@code parentName} ([OData-CSDL] section 13.4), or
+   * {@code null} when it cannot be resolved (no binding, a containment or a derived-type path, or a
+   * parent that is not an entity set or singleton, such as a complex property). Entities without an
+   * id of their own then stay without one instead of being given the parent's entity set name.
+   */
+  private static String relatedBindingTargetName(final ServiceMetadata metadata, final String parentName,
+      final EdmNavigationProperty property) {
+    if (parentName == null || metadata == null || metadata.getEdm() == null) {
+      return null;
+    }
+    try {
+      final EdmEntityContainer container = metadata.getEdm().getEntityContainer();
+      if (container == null) {
+        return null;
+      }
+      EdmBindingTarget parent = container.getEntitySet(parentName);
+      if (parent == null) {
+        parent = container.getSingleton(parentName);
+      }
+      final EdmBindingTarget target = parent == null ? null : parent.getRelatedBindingTarget(property.getName());
+      return target == null ? null : target.getName();
+    } catch (final EdmException e) {
+      return null;
+    }
+  }
+
+  /**
+   * The key the cycle detection of an expanded entity uses: its id, or - for an entity whose id cannot
+   * be resolved - its type and key predicate, so that a cyclic in-memory graph is still cut off.
+   */
+  private static String cycleKey(final Entity entity, final EdmEntityType entityType, final String entityId) {
+    if (entityId != null) {
+      return entityId;
+    }
+    if (entity == null || entityType == null || entityType.getKeyPredicateNames() == null
+        || entityType.getKeyPredicateNames().isEmpty()) {
+      return null;
+    }
+    try {
+      return entityType.getFullQualifiedName().getFullQualifiedNameAsString()
+          + '(' + new UriHelperImpl().buildKeyPredicate(entityType, entity) + ')';
+    } catch (final SerializerException e) {
+      return null;
+    }
+  }
+
   private boolean areKeyPredicateNamesSelected(SelectOption select, EdmEntityType type) {
     if (select == null || ExpandSelectHelper.isAll(select)) {
       return true;
@@ -589,13 +746,17 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
       throws IOException, SerializerException, IllegalArgumentException {
     boolean cycle = false;
     final String entityId = getEntityId(entity, entityType, name);
+    final String cycleKey = expand == null ? null : cycleKey(entity, entityType, entityId);
     if (expand != null) {
       if (ancestors == null) {
         ancestors = new HashSet<>();
       }
-      // Transient entities (null id) cannot form cycles
-      cycle = entityId != null && !ancestors.add(entityId);
+      // Entities with neither an id nor a key (transient entities) cannot be told apart, so they
+      // are not checked for cycles.
+      cycle = cycleKey != null && !ancestors.add(cycleKey);
     }
+    // An entity reference carries the id and nothing else ([OData-JSON] section 14).
+    final boolean reference = cycle || onlyReference;
     try {
       json.writeStartObject();
       if (!isODataMetadataNone) {
@@ -604,10 +765,10 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
           writeContextURL(contextURL, json);
           writeMetadataETag(metadata, json);
         }
-        if (entity.getETag() != null) {
+        if (!reference && entity.getETag() != null) {
           json.writeStringField(constants.getEtag(), entity.getETag());
         }
-        if (entityType.hasStream()) {
+        if (!reference && entityType.hasStream()) {
           if (entity.getMediaETag() != null) {
             json.writeStringField(constants.getMediaEtag(), entity.getMediaETag());
           }
@@ -615,14 +776,14 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
             json.writeStringField(constants.getMediaContentType(), entity.getMediaContentType());
           }
           if (entity.getMediaContentSource() != null) {
-            json.writeStringField(constants.getMediaReadLink(), entity.getMediaContentSource().toString());
+            json.writeStringField(constants.getMediaReadLink(), entity.getMediaContentSource().toASCIIString());
           }
           if (entity.getMediaEditLinks() != null && !entity.getMediaEditLinks().isEmpty()) {
             json.writeStringField(constants.getMediaEditLink(), entity.getMediaEditLinks().get(0).getHref());
           }
         }
       }
-      if (cycle || onlyReference) {
+      if (reference) {
         if (entityId != null) {
           json.writeStringField(constants.getId(), entityId);
         } else {
@@ -631,7 +792,9 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
       } else {
         final EdmEntityType resolvedType = resolveEntityType(metadata, entityType, entity.getType());
         if ((!isODataMetadataNone && !resolvedType.equals(entityType)) || isODataMetadataFull) {
-          json.writeStringField(constants.getType(), "#" + entity.getType());
+          // the resolved type, not the raw type name: an entity built without one has the declared type
+          json.writeStringField(constants.getType(),
+              "#" + resolvedType.getFullQualifiedName().getFullQualifiedNameAsString());
         }
         if ((!isODataMetadataNone && !areKeyPredicateNamesSelected(select, resolvedType)) || isODataMetadataFull) {
           final String resolvedId = getEntityId(entity, resolvedType, name);
@@ -657,8 +820,8 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
       }
       json.writeEndObject();
     } finally {
-      if (expand != null && !cycle && ancestors != null && entityId != null) {
-        ancestors.remove(entityId);
+      if (expand != null && !cycle && ancestors != null && cycleKey != null) {
+        ancestors.remove(cycleKey);
       }
     }
   }
@@ -1037,6 +1200,9 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
       Integer toDepth, final SelectOption innerSelect, final CountOption innerCount,
       final boolean writeOnlyCount, final boolean writeOnlyRef, final Set<String> ancestors,
       String name, final JsonGenerator json) throws IOException, SerializerException, IllegalArgumentException {
+    // The expanded entities belong to the binding target of the navigation property, not to the
+    // entity set of the entity being written; ids are computed against that target.
+    final String targetName = relatedBindingTargetName(metadata, name, property);
 
     if (property.isCollection()) {
       if (writeOnlyCount) {
@@ -1060,7 +1226,7 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
           }
           json.writeFieldName(property.getName());
           writeEntitySet(metadata, property.getType(), inlineEntitySet, innerExpand, toDepth,
-              innerSelect, writeOnlyRef, ancestors, name, json);
+              innerSelect, writeOnlyRef, ancestors, targetName, json);
 
           final URI nextLink = inlineEntitySet.getNext();
           if (nextLink != null) {
@@ -1074,7 +1240,7 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
         json.writeNull();
       } else {
         writeEntity(metadata, property.getType(), navigationLink.getInlineEntity(), null,
-            innerExpand, toDepth, innerSelect, writeOnlyRef, ancestors, name, json);
+            innerExpand, toDepth, innerSelect, writeOnlyRef, ancestors, targetName, json);
       }
     }
   }
@@ -1450,9 +1616,18 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
       throws IOException, SerializerException, IllegalArgumentException {
     switch (collectionValueType) {
     case COLLECTION_COMPLEX:
-      final EdmComplexType derivedType = ((ComplexValue) value).getTypeName() != null
-          ? metadata.getEdm().getComplexType(new FullQualifiedName(((ComplexValue) value).getTypeName()))
-          : type;
+      if (value == null) {
+        // [OData-JSON] section 7.3: a null item of a collection of complex values is written as null
+        json.writeNull();
+        break;
+      }
+      if (!(value instanceof ComplexValue)) {
+        throw new SerializerException("Inconsistent property type!",
+            SerializerException.MessageKeys.INCONSISTENT_PROPERTY_TYPE, name);
+      }
+      // the same resolution as for a single complex value: an unknown type or one that is not
+      // derived from the declared type is an error, not a NullPointerException or a foreign shape
+      final EdmComplexType derivedType = resolveComplexType(metadata, type, ((ComplexValue) value).getTypeName());
       json.writeStartObject();
       if (isODataMetadataFull || (!isODataMetadataNone && !derivedType.equals(type))) {
         json.writeStringField(constants.getType(),
@@ -1551,22 +1726,38 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
       final Boolean isUnicode, final JsonGenerator json) throws EdmPrimitiveTypeException, IOException {
     final String value = type.valueToString(primitiveValue,
         isNullable, maxLength, precision, scale, isUnicode);
+    // A type definition is represented as its underlying primitive type ([OData-JSON] section 7.1).
+    final EdmPrimitiveType kind = type instanceof EdmTypeDefinition definition
+        ? definition.getUnderlyingType() : type;
     if (value == null) {
       json.writeNull();
-    } else if (type == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Boolean)) {
+    } else if (kind == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Boolean)) {
       json.writeBoolean(Boolean.parseBoolean(value));
-    } else if (type == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Byte)
-        || type == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Double)
-        || type == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Int16)
-        || type == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Int32)
-        || type == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.SByte)
-        || type == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Single)
-        || (type == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Decimal)
-        || type == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Int64))
+    } else if (kind == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Byte)
+        || kind == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Double)
+        || kind == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Int16)
+        || kind == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Int32)
+        || kind == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.SByte)
+        || kind == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Single)
+        || (kind == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Decimal)
+        || kind == EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Int64))
         && !isIEEE754Compatible) {
-      json.writeNumber(value);
+      writeNumber(json, value);
     } else {
       json.writeString(value);
+    }
+  }
+
+  /**
+   * Writes a number literal produced by an EDM numeric type. The special values of Edm.Double and
+   * Edm.Single have no JSON number form and are written as the strings "NaN", "INF" and "-INF"
+   * ([OData-JSON] section 7.1); written raw they would make the whole payload invalid JSON.
+   */
+  static void writeNumber(final JsonGenerator json, final String value) throws IOException {
+    if ("NaN".equals(value) || "INF".equals(value) || "-INF".equals(value)) {
+      json.writeString(value);
+    } else {
+      json.writeNumber(value);
     }
   }
 
@@ -1781,44 +1972,45 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
         contextURL.getEntitySetOrSingletonOrType();
       CircleStreamBuffer buffer = new CircleStreamBuffer();
       outputStream = buffer.getOutputStream();
-      JsonGenerator json = new JsonFactory().createGenerator(outputStream);
-      json.writeStartObject();
-      writeContextURL(contextURL, json);
-      writeMetadataETag(metadata, json);      
-      EdmComplexType resolvedType = null;
-      if (!type.getFullQualifiedName().getFullQualifiedNameAsString().
-          equals(property.getType())) {
-        if (type.getBaseType() != null && 
-            type.getBaseType().getFullQualifiedName().getFullQualifiedNameAsString().
+      try (JsonGenerator json = new JsonFactory().createGenerator(outputStream)) {
+        json.writeStartObject();
+        writeContextURL(contextURL, json);
+        writeMetadataETag(metadata, json);
+        EdmComplexType resolvedType = null;
+        if (!type.getFullQualifiedName().getFullQualifiedNameAsString().
             equals(property.getType())) {
-          resolvedType = resolveComplexType(metadata, type.getBaseType(), 
-              type.getFullQualifiedName().getFullQualifiedNameAsString());
+          if (type.getBaseType() != null && 
+              type.getBaseType().getFullQualifiedName().getFullQualifiedNameAsString().
+              equals(property.getType())) {
+            resolvedType = resolveComplexType(metadata, type.getBaseType(), 
+                type.getFullQualifiedName().getFullQualifiedNameAsString());
+          } else {
+            resolvedType = resolveComplexType(metadata, type, property.getType());
+          }
         } else {
           resolvedType = resolveComplexType(metadata, type, property.getType());
         }
-      } else {
-        resolvedType = resolveComplexType(metadata, type, property.getType());
-      }
-      if (!isODataMetadataNone && !resolvedType.equals(type) || isODataMetadataFull) {
-        json.writeStringField(constants.getType(), "#" + 
-      resolvedType.getFullQualifiedName().getFullQualifiedNameAsString());
-      }
-      writeOperations(property.getOperations(), json);
-      writeInstanceAnnotationsOnProperties(property, json);
-      final List<Property> values =
-          property.isNull() ? List.of() : property.asComplex().getValue();
-      writeProperties(metadata, type, values, options == null ? null : options == null ? null : options.getSelect(),
-          json,
-          property.asComplex(), options == null ? null : options.getExpand());
-      if (!property.isNull() && property.isComplex()) {
-        writeNavigationProperties(metadata, type, property.asComplex(),
-            options == null ? null : options.getExpand(), null, null, name, json);
-      }
-      json.writeEndObject();
+        if (!isODataMetadataNone && !resolvedType.equals(type) || isODataMetadataFull) {
+          json.writeStringField(constants.getType(), "#" + 
+        resolvedType.getFullQualifiedName().getFullQualifiedNameAsString());
+        }
+        writeOperations(property.getOperations(), json);
+        writeInstanceAnnotationsOnProperties(property, json);
+        final List<Property> values =
+            property.isNull() ? List.of() : property.asComplex().getValue();
+        writeProperties(metadata, type, values, options == null ? null : options == null ? null : options.getSelect(),
+            json,
+            property.asComplex(), options == null ? null : options.getExpand());
+        if (!property.isNull() && property.isComplex()) {
+          writeNavigationProperties(metadata, type, property.asComplex(),
+              options == null ? null : options.getExpand(), null, null, name, json);
+        }
+        json.writeEndObject();
 
-      json.close();
-      outputStream.close();
-      return SerializerResultImpl.with().content(buffer.getInputStream()).build();
+        json.close();
+        outputStream.close();
+        return SerializerResultImpl.with().content(buffer.getInputStream()).build();
+      }
     } catch (final IOException | IllegalArgumentException e) {
       cachedException =
           new SerializerException(IO_EXCEPTION_TEXT, e, SerializerException.MessageKeys.IO_EXCEPTION);
@@ -2031,16 +2223,21 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
     }
   }
 
-  void writeNextLink(final AbstractEntityCollection entitySet, final JsonGenerator json, boolean pagination)
+  /**
+   * Writes the next link, if any.
+   *
+   * @return whether a next link was written, that is, whether this is not the last page; the delta
+   *         link belongs to the last page only ([OData-JSON] section 4.5.6)
+   */
+  boolean writeNextLink(final AbstractEntityCollection entitySet, final JsonGenerator json, boolean pagination)
       throws IOException {
     if (entitySet.getNext() != null) {
-      pagination = true;
       json.writeStringField(constants.getNextLink(), entitySet.getNext().toASCIIString());
-    }else{
-      pagination = false;
+      return true;
     }
+    return pagination;
   }
-  
+
   void writeDeltaLink(final AbstractEntityCollection entitySet, final JsonGenerator json, boolean pagination)
       throws IOException {
     if (entitySet.getDeltaLink() != null && !pagination) {

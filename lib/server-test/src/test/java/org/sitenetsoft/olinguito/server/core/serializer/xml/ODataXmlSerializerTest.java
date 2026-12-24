@@ -20,6 +20,7 @@
  * Copyright 2026 SiteNetSoft - Migrated XMLUnit 1.6 to 2.11.0; Replaced Arrays.asList with List.of
  * Copyright 2026 SiteNetSoft - Reduced test method visibility
  * Copyright 2026 SiteNetSoft - Pin the refusal of stream properties in XML serialization
+ * Copyright 2026 SiteNetSoft - Review 2026-12-16: a wrong stored value is not echoed in the message
  */
 package org.sitenetsoft.olinguito.server.core.serializer.xml;
 
@@ -476,7 +477,8 @@ class ODataXmlSerializerTest {
       Assertions.assertEquals(SerializerException.MessageKeys.WRONG_PROPERTY_VALUE, e.getMessageKey());
       final String message = e.getLocalizedMessage();
       MatcherAssert.assertThat(message, CoreMatchers.containsString("PropertyInt16"));
-      MatcherAssert.assertThat(message, CoreMatchers.containsString("false"));
+      // the stored value is not echoed to the client (review 2026-12-16, JSON serializer I7)
+      MatcherAssert.assertThat(message, CoreMatchers.not(CoreMatchers.containsString("false")));
     }
   }
 

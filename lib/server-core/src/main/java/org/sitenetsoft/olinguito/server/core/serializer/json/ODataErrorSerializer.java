@@ -15,6 +15,9 @@
  * KIND, either express or implied. See the License for the
  * specific language governing permissions and limitations
  * under the License.
+ *
+ * Copyright 2026 SiteNetSoft - Review 2026-12-16: nested additional-property objects keep their name;
+ * values without a JSON form are written as strings
  */
 package org.sitenetsoft.olinguito.server.core.serializer.json;
 
@@ -67,21 +70,41 @@ public class ODataErrorSerializer {
 		  for (Entry<String, Object> additionalProperty : additionalProperties.entrySet()) {
 			  Object value = additionalProperty.getValue();
 			  if (value instanceof List) {
-				  List<Map<String, Object>> list = (List<Map<String, Object>>) value;
+				  List<?> list = (List<?>) value;
 				  json.writeArrayFieldStart(additionalProperty.getKey());
-				  for (Map<String, Object> entry : list) {
-					  json.writeStartObject();
-					  writeODataAdditionalProperties(json, entry);
-					  json.writeEndObject();
+				  for (Object entry : list) {
+					  if (entry instanceof Map) {
+						  json.writeStartObject();
+						  writeODataAdditionalProperties(json, (Map<String, Object>) entry);
+						  json.writeEndObject();
+					  } else {
+						  writeSimpleValue(json, entry);
+					  }
 				  }
 				  json.writeEndArray();
 			  } else if (value instanceof Map) {
+				  // a nested object keeps its name (an "innererror" object, say)
+				  json.writeObjectFieldStart(additionalProperty.getKey());
 				  writeODataAdditionalProperties(json, (Map<String, Object>) value);
+				  json.writeEndObject();
 			  } else {
-				  json.writeObjectField(additionalProperty.getKey(), value);
+				  json.writeFieldName(additionalProperty.getKey());
+				  writeSimpleValue(json, value);
 			  }
 		  }
 	  }
+}
+
+/**
+ * Writes a JSON string, number, boolean or null. The generator has no object codec, so any other
+ * value is written as its string form instead of failing the error response.
+ */
+private static void writeSimpleValue(final JsonGenerator json, final Object value) throws IOException {
+  if (value == null || value instanceof String || value instanceof Number || value instanceof Boolean) {
+    json.writeObject(value);
+  } else {
+    json.writeString(value.toString());
+  }
 }
 
 private void writeODataError(final JsonGenerator json, final String code, final String message, final String target)
