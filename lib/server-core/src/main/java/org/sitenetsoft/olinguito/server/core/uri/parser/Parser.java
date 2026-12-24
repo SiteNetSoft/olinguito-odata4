@@ -25,6 +25,8 @@
  * Copyright 2026 SiteNetSoft - request path review: an $entity $id must name an entity, never another
  * $entity (unbounded recursion) or a service, metadata or batch resource; an absolute $id must start with
  * the service root followed by '/'
+ * Copyright 2026 SiteNetSoft - parser review: one parser-limits scope per request (alias budgets and
+ *   parsed alias values)
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser;
 
@@ -136,7 +138,19 @@ public class Parser {
     return idUriInfo;
   }
 
-  public UriInfo parseUri(final String path, final String query, final String fragment, String baseUri)
+  public UriInfo parseUri(final String path, final String query, final String fragment, final String baseUri)
+      throws UriParserException, UriValidationException {
+    // One parser-limits scope for the whole request: the alias budgets and the parsed alias values
+    // cover every query option, so a list of $orderby terms cannot restart them per term.
+    ParserLimits.enter();
+    try {
+      return parseUriInScope(path, query, fragment, baseUri);
+    } finally {
+      ParserLimits.exit();
+    }
+  }
+
+  private UriInfo parseUriInScope(final String path, final String query, final String fragment, String baseUri)
       throws UriParserException, UriValidationException {
 
     UriInfoImpl contextUriInfo = new UriInfoImpl();

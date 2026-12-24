@@ -44,9 +44,17 @@ import org.sitenetsoft.olinguito.server.core.uri.queryoption.SearchOptionImpl;
 public class SearchParser {
 
   public SearchOption parse(UriTokenizer tokenizer) throws SearchParserException {
-    SearchOptionImpl searchOption = new SearchOptionImpl();
-    searchOption.setSearchExpression(processExprOr(tokenizer));
-    return searchOption;
+    // The operator budget covers one $search.
+    enter();
+    ParserLimits.beginExpression();
+    try {
+      SearchOptionImpl searchOption = new SearchOptionImpl();
+      searchOption.setSearchExpression(processExprOr(tokenizer));
+      return searchOption;
+    } finally {
+      ParserLimits.endExpression();
+      ParserLimits.exit();
+    }
   }
 
   private SearchExpression processExprOr(UriTokenizer tokenizer) throws SearchParserException {

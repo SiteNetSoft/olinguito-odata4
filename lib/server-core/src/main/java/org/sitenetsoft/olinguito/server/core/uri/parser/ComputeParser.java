@@ -17,6 +17,7 @@
  * under the License.
  *
  * Copyright 2026 SiteNetSoft - Tier 8 Wave 4: the $compute system query option
+ * Copyright 2026 SiteNetSoft - parser review: at most ParserLimits.MAX_LIST_ITEMS $compute items
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser;
 
@@ -64,6 +65,7 @@ public class ComputeParser {
       final Map<String, AliasQueryOption> aliases) throws UriParserException, UriValidationException {
     final ComputeOptionImpl option = new ComputeOptionImpl();
     do {
+      ParserLimits.checkListSize(option.getExpressions().size());
       final Expression expression = new ExpressionParser(edm, odata)
           .parse(tokenizer, referencedType, null, aliases);
       final EdmType expressionType = ExpressionParser.getType(expression);

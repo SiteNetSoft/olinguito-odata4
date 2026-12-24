@@ -244,9 +244,17 @@ public class ExpressionParser {
     // A parser without alias context (e.g. a $filter nested in $select) resolves no alias.
     this.aliases = aliases == null ? Map.of() : aliases;
 
-    final Expression expression = parseExpression();
-    checkNoCollection(expression);
-    return expression;
+    // The operator budget covers one expression together with the expressions nested in it.
+    ParserLimits.enter();
+    ParserLimits.beginExpression();
+    try {
+      final Expression expression = parseExpression();
+      checkNoCollection(expression);
+      return expression;
+    } finally {
+      ParserLimits.endExpression();
+      ParserLimits.exit();
+    }
   }
 
   private Expression parseExpression() throws UriParserException, UriValidationException {

@@ -15,11 +15,13 @@ message keys in `server-core-exceptions-i18n.properties`, and `SystemQueryOption
 
 Line numbers refer to the code before the fixes (commit `87fc7bde3`).
 
-Summary: 1 Critical, 7 Important (all fixed), 9 Minor (4 fixed, 5 deferred).
+Summary: 1 Critical, 7 Important (all fixed), 10 Minor (4 fixed, 6 deferred). C1 was completed and
+M1 extended to `$compute` in the first review round of these fixes; D6 was recorded then.
 
 The method: `ParserLimitsTest` (server-core) was written first, from the brief's list of hostile
 inputs plus the recursion sites found while reading, and run against the unchanged code; 20 of its
-34 cases failed (13 `StackOverflowError`s, 2 `NullPointerException`s, 1 hang, 4 without a limit).
+34 cases failed (13 `StackOverflowError`s, 2 `NullPointerException`s, 1 hang, 4 without a limit). The
+review round added six cases, five of which failed against the first version of the fixes.
 
 ## Limits
 
@@ -31,20 +33,22 @@ convention switch), so a setter would be new API; it can be added later without 
 | Constant | Default | Covers | Reason for the default |
 |---|---|---|---|
 | `MAX_NESTING_DEPTH` | 128 | One nesting depth shared by every recursive construct of one outermost parse: parentheses, eq/ne chains, member-path segments, function parameters, lambda predicates, `$count(...)` options, alias values, nested `$expand`/`$select`, `$apply` transformations, inline aggregates, `$search` groups; also JSON and geo-collection literal nesting inside the tokenizer | The existing expression limit; real requests stay below 20. 128 levels keep the Java stack well under 1 MB. |
-| `MAX_OPERATORS` | 1,000 | Binary and unary operators of one outermost expression or `$search`, alias values included | Allows an `or` chain of 500 comparisons; value lists belong in `in (...)`, which is not limited. Bounds the depth of the left-deep trees that application visitors walk recursively. |
-| `MAX_LIST_ITEMS` | 1,000 | Items of one `$orderby`, `$select` or `$expand` list | No real type has 1,000 properties or navigation properties. |
+| `MAX_OPERATORS` | 5,000 | Binary and unary operators of one expression or `$search`, alias values and nested expressions included | A generated `or` chain filling an 8 kB URL (a UI multi-select) has about 1,500 operators. The chains are parsed iteratively; the limit bounds the depth of the left-deep trees that application visitors walk recursively, and 5,000 levels fit a thread's stack. |
+| `MAX_LIST_ITEMS` | 1,000 | Items of one `$orderby`, `$select`, `$expand` or `$compute` list | No real type has 1,000 properties or navigation properties. |
 | `MAX_ALIAS_DEPTH` | 32 | Length of an alias chain (`@a=@b&@b=@c...`) | Real requests use one level, rarely two. |
-| `MAX_ALIAS_EXPANSIONS` | 256 | Alias-value parses in one outermost parse | Each reference re-parses the value; 256 covers any hand-written filter and stops the 2^n blow-up early. |
+| `MAX_ALIAS_EXPANSIONS` | 256 | Alias-value parses per request | A value is parsed once per request, alias name, expected type and referring type, so repeated references are free; 256 distinct parses cover any real request. |
 | `MAX_ECHO_LENGTH` | 100 | Length of each request-derived parameter quoted in an error message | Enough for any identifier, qualified name or literal worth quoting. |
 
 The nesting depth, operator and alias budgets are kept per thread for the duration of one outermost
 parse (the parsers of the nested constructs create one another, often through static helpers, so no
-object is shared between them). The state mirrors the Java call stack: every level is entered and
+object is shared between them). `Parser.parseUri` opens that outermost scope for the whole request,
+so the alias budgets and the parsed alias values are per request; each expression (`$filter`, one
+`$orderby` term, one `$compute` item, a nested `$filter`) and each `$search` restarts the operator
+budget, which its nested expressions and alias values share. The state mirrors the Java call stack: every level is entered and
 left in `try`/`finally`, and the thread-local is removed when the outermost level is left, normally
 or by an exception (`ParserLimitsTest.limitsAreReleasedAfterARejectedParseOnTheSameThread`).
 Behaviour change: the 128 levels are now shared, so a `$filter` nested three `$expand` levels deep
-has 125 levels left; one `$filter`, `$orderby` term or `$compute` item is one budget scope for the
-operator and alias limits, one top-level `$expand` or `$select` (with all nested options) another.
+has fewer levels left (the request and each enclosing construct use one each).
 A request beyond a limit gets 400 with the new message key `LIMIT_EXCEEDED`
 (`UriParserSyntaxException` and `SearchParserException`): "The URI exceeds the parser limit for the
 nesting depth (128)."
@@ -53,7 +57,7 @@ nesting depth (128)."
 
 Before: commit `87fc7bde3` with only the test added. After: this change. Every case asserts the
 outcome (a 400-class `UriParserException`/`UriValidationException`, or a parse result where the
-request is legitimate), a time limit (100 ms or 1 s, measured after a JIT warm-up) and an error
+request is legitimate), a time limit (250 ms or 1 s, measured after a JIT warm-up) and an error
 message of at most 1,000 characters.
 
 | Case | Before | After |
@@ -69,20 +73,25 @@ message of at most 1,000 characters.
 | `filterWithDeeplyNestedGeoCollectionIsRejectedQuickly` | FAIL: `StackOverflowError` (tokenizer) | pass (400) |
 | `filterWithLongInListIsBounded` (10,000 values) | pass (parsed) | pass (parsed) |
 | `filterWithRealisticOrChainIsAccepted` (300 `or` terms) | pass (parsed) | pass (parsed) |
+| `filterWithGeneratedOrChainOf1500OperatorsIsAccepted` (review round) | first fix round: FAIL, 400 at 1,000 operators | pass (parsed) |
 | `filterWithHundredNestedParenthesesIsAccepted` | pass (parsed) | pass (parsed) |
 | `aliasCycleIsBounded` (`@a=@b&@b=@a`) | pass | pass |
 | `aliasSelfReferenceIsBounded` (`@a=@a`) | pass | pass |
 | `longAliasChainIsRejectedQuickly` (10,000 aliases) | FAIL: `StackOverflowError` | pass (400) |
-| `exponentialAliasExpansionIsRejectedQuickly` (30 aliases, each `@n add @n`) | FAIL: still running when stopped after 22 s (2^30 parses) | pass (400) |
+| `exponentialAliasFanOutIsParsedOnceQuickly` (30 aliases, each `@n add @n`) | FAIL: still running when stopped after 22 s (2^30 parses) | pass (parsed: 31 parses); first fix round: 400 |
+| `orderByListOfFanOutAliasesIsBounded` (1,000 `@a0` terms, 2^7 fan-out to a 4 kB literal; added in the review round) | first fix round: FAIL, 595 ms (255 parses per term, budget restarted per term) | pass (parsed: 8 parses) |
+| `orderByOfManyDistinctAliasesExhaustsTheRequestBudget` (300 distinct aliases; review round) | first fix round: FAIL, parsed | pass (400) |
+| `repeatedAliasInModerateOrderByParses` (review round) | pass | pass |
 | `shortAliasChainIsAccepted` | pass (parsed) | pass (parsed) |
 | `orderByWith10000TermsIsRejectedQuickly` | FAIL: parsed | pass (400) |
 | `selectWith10000ItemsIsRejectedQuickly` | FAIL: parsed | pass (400) |
 | `expandWith10000ItemsIsRejectedQuickly` | FAIL: parsed | pass (400) |
 | `expandWithLevelsMaxNested20DeepIsAccepted` | pass (parsed) | pass (parsed) |
 | `deeplyNestedExpandIsRejectedQuickly` (10,000 levels) | FAIL: `StackOverflowError` | pass (400) |
+| `computeWith10000ItemsIsRejectedQuickly` (review round) | FAIL: parsed | pass (400) |
 | `computeWithDeeplyNestedExpressionIsRejectedQuickly` | pass (400) | pass (400) |
 | `applyWithDeeplyNestedConcatIsRejectedQuickly` | FAIL: `StackOverflowError` | pass (400) |
-| `searchWith10000TermsIsBounded` | pass (parsed) | pass (400, operator limit) |
+| `searchWith10000TermsIsRejected` | pass (parsed) | pass (400, operator limit) |
 | `searchWithDeeplyNestedParenthesesIsRejectedQuickly` | FAIL: `StackOverflowError` | pass (400) |
 | `searchInExpandWithDeeplyNestedParenthesesIsRejectedQuickly` | FAIL: `StackOverflowError` | pass (400) |
 | `searchEdgeCasesAreRejected` (unterminated phrase, `NOT NOT`, empty, `(`, trailing `AND`) | pass (400) | pass (400) |
@@ -94,7 +103,7 @@ message of at most 1,000 characters.
 | `validRequestParses` | pass | pass |
 | `limitsAreReleasedAfterARejectedParseOnTheSameThread` (added with the fixes) | n/a | pass |
 
-The whole class runs in about 0.4 s after the fixes.
+The whole class runs in about 0.5 s after the fixes.
 
 ## Findings
 
@@ -106,10 +115,19 @@ The whole class runs in about 0.4 s after the fixes.
   bytes) costs 2^30 parses: one request occupies a worker thread for hours, a few requests take the
   service down. The existing cycle guard (the alias being resolved is removed from the map) stops
   cycles, not fan-out.
-- Fix: `ParserLimits.enterAlias()` around the re-parse: at most `MAX_ALIAS_EXPANSIONS` (256) alias
-  parses per outermost parse and chains of at most `MAX_ALIAS_DEPTH` (32); 400 `LIMIT_EXCEEDED` beyond.
-- Tests: `ParserLimitsTest.exponentialAliasExpansionIsRejectedQuickly`,
-  `ParserLimitsTest.limitsAreReleasedAfterARejectedParseOnTheSameThread`.
+- First fix (not sufficient): a budget of 256 alias parses and a chain of 32 per outermost parse.
+  The review found the budget restarting for every `$orderby` term, `$compute` item and query option,
+  and `concat(@b,@b)` fan-out counting no operators: `$orderby=@a,@a,...` (1,000 terms) over a 2^7
+  fan-out still cost 255,000 parses inside an 8 kB URL.
+- Fix: `Parser.parseUri` opens one parser-limits scope for the whole request. Within it each alias
+  value is parsed once per alias name, expected type and referring type and then reused
+  (`ParserLimits.cachedAliasValue`), so legitimate repeated references cost one parse; at most
+  `MAX_ALIAS_EXPANSIONS` (256) distinct alias parses per request and chains of at most
+  `MAX_ALIAS_DEPTH` (32); 400 `LIMIT_EXCEEDED` beyond. A cached value is also reused inside an alias
+  cycle, where the uncached parse would have seen one alias fewer; both are unresolved cycles.
+- Tests: `ParserLimitsTest.exponentialAliasFanOutIsParsedOnceQuickly`,
+  `orderByListOfFanOutAliasesIsBounded`, `orderByOfManyDistinctAliasesExhaustsTheRequestBudget`,
+  `repeatedAliasInModerateOrderByParses`, `limitsAreReleasedAfterARejectedParseOnTheSameThread`.
 
 ### I1 — Important — expression recursion escapes the depth limit: `StackOverflowError` (fixed)
 
@@ -163,11 +181,13 @@ The whole class runs in about 0.4 s after the fixes.
   and ...` parses into a left-deep tree about 77,000 operators deep (about 170 ms). Every recursive consumer
   then overflows its stack on it: the application's `ExpressionVisitor`, `toString()` in error
   messages, the debug output. A `$search` of 10,000 words builds the same kind of tree.
-- Fix: at most `MAX_OPERATORS` (1,000) binary and unary operators per outermost expression or
-  `$search`, alias values included.
+- Fix: at most `MAX_OPERATORS` (5,000; 1,000 in the first fix round, raised for generated `or`
+  chains) binary and unary operators per expression or `$search`, alias values and nested
+  expressions included.
 - Tests: `ParserLimitsTest.filterOfOneMegabyteIsRejectedWithinOneSecond`,
-  `searchWith10000TermsIsBounded`; `filterWithRealisticOrChainIsAccepted` and
-  `filterWithLongInListIsBounded` pin what stays allowed.
+  `searchWith10000TermsIsRejected`; `filterWithRealisticOrChainIsAccepted`,
+  `filterWithGeneratedOrChainOf1500OperatorsIsAccepted` and `filterWithLongInListIsBounded` pin what
+  stays allowed.
 
 ### I5 — Important — an alias in a `$filter`/`$orderby` nested in `$select` is a 500 (fixed)
 
@@ -175,7 +195,7 @@ The whole class runs in about 0.4 s after the fixes.
   `ExpressionParser.java:535` (`aliases.containsKey`) and `ParserHelper.java:217` dereference it.
 - What a client can do: `$select=CollProp($filter=$it eq @p)&@p='x'`: `NullPointerException`, 500.
 - Fix: `ExpressionParser.parse` treats a missing alias map as empty; such an alias stays unresolved,
-  as an alias without a value does everywhere else.
+  as an alias without a value does everywhere else (resolving it is D6).
 - Test: `ParserLimitsTest.aliasInFilterNestedInSelectIsNotAServerError`.
 
 ### I6 — Important — `$all?$expand=<path>` is a 500 (fixed)
@@ -207,14 +227,16 @@ The whole class runs in about 0.4 s after the fixes.
   `unknownOptionNameOfOneMegabyteIsNotEchoed`; every `ParserLimitsTest` case also asserts a message of
   at most 1,000 characters.
 
-### M1 — Minor — `$orderby`, `$select` and `$expand` lists have no size limit (fixed)
+### M1 — Minor — `$orderby`, `$select`, `$expand` and `$compute` lists have no size limit (fixed)
 
-- Where: `OrderByParser.java:62`, `SelectParser.java:81`, `ExpandParser.java:87`.
+- Where: `OrderByParser.java:62`, `SelectParser.java:81`, `ExpandParser.java:87`,
+  `ComputeParser.java:66`.
 - What a client can do: 10,000 sort keys or select items (linear in the input, so only the
   processing that follows is costly, e.g. 10,000 sort keys handed to the data layer).
 - Fix: `MAX_LIST_ITEMS` (1,000) per list.
 - Tests: `ParserLimitsTest.orderByWith10000TermsIsRejectedQuickly`,
-  `selectWith10000ItemsIsRejectedQuickly`, `expandWith10000ItemsIsRejectedQuickly`.
+  `selectWith10000ItemsIsRejectedQuickly`, `expandWith10000ItemsIsRejectedQuickly`,
+  `computeWith10000ItemsIsRejectedQuickly`.
 
 ### M2 — Minor — PUT/PATCH/POST option check looks at the last option only (fixed)
 
@@ -223,6 +245,8 @@ The whole class runs in about 0.4 s after the fixes.
   not allowed on a write; whether it passed depended on the option order. The processor ignores the
   extra option, so this let a request through that should be a 400 rather than leaking anything.
 - Fix: every option must be `$select` or `$expand` (`$schemaversion` stays exempt, as before).
+  Behaviour change for the changelog: `PUT`/`PATCH`/`POST ...?$select=...&$format=json` is now a 400,
+  as `$format` alone already was on these methods.
 - Test: `UriValidatorTest.otherOptionNextToSelectOrExpandNotAllowedForHttpPutPatchAndPost` (server-test).
 
 ### M3 — Minor — each alias level copied the whole alias map (fixed)
@@ -285,6 +309,15 @@ The whole class runs in about 0.4 s after the fixes.
 - `$levels=max` and `$levels=2147483647` parse (the value is validated as a positive `int`); how deep
   the serializer then expands is decided in `ODataJsonSerializer`/`ODataXmlSerializer`, which the JSON
   serializer review (Task 9) covers. Nested `$expand` options themselves are bounded by I3.
+
+### D6 — Minor — aliases in options nested in `$select` are not resolved (deferred)
+
+- Where: `SelectParser.java:330, 334` create the nested `$filter`/`$orderby` parsers without the
+  request's alias map (I5 made that safe, not complete).
+- What a client can do: `$select=Coll($filter=$it eq @p)&@p='x'` parses, but `@p` stays an
+  unresolved alias (`AliasImpl` without a value) instead of `'x'`; the processor sees no value.
+- Deferred: `Parser.parseSelectOption` and `ExpandParser`'s nested `$select` must pass the alias map
+  into `SelectParser`, a constructor change with its own tests.
 
 ## Checked and clean
 

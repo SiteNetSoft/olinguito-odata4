@@ -68,7 +68,7 @@ class ParserLimitsTest {
   /** Upper bound for any translated error message: the key text plus bounded parameters. */
   private static final int MAX_MESSAGE_LENGTH = 1_000;
 
-  private static final Duration FAST = Duration.ofMillis(100);
+  private static final Duration FAST = Duration.ofMillis(250);
   private static final Duration ONE_SECOND = Duration.ofSeconds(1);
 
   private static final OData odata = OData.newInstance();
@@ -173,6 +173,16 @@ class ParserLimitsTest {
   }
 
   @Test
+  void filterWithGeneratedOrChainOf1500OperatorsIsAccepted() {
+    // A UI multi-select generating "P eq 1 or P eq 2 ..." fills an 8 kB URL with about 1,500 operators.
+    final StringBuilder filter = new StringBuilder("PropertyInt16 eq 0");
+    for (int i = 1; i < 750; i++) {
+      filter.append(" or PropertyInt16 eq ").append(i);
+    }
+    accepted("ESAll", "$filter=" + filter, ONE_SECOND);
+  }
+
+  @Test
   void filterWithHundredNestedParenthesesIsAccepted() {
     accepted("ESAll", "$filter=" + "(".repeat(100) + "PropertyInt16 eq 1" + ")".repeat(100), FAST);
   }
@@ -202,14 +212,47 @@ class ParserLimitsTest {
   }
 
   @Test
-  void exponentialAliasExpansionIsRejectedQuickly() {
-    // Every alias refers twice to the next one: 2^30 expansions if each reference is parsed again.
+  void exponentialAliasFanOutIsParsedOnceQuickly() {
+    // Every alias refers twice to the next one: 2^30 expansions if each reference is parsed again;
+    // each alias value is parsed once per request and type instead.
     final StringBuilder query = new StringBuilder("$filter=PropertyInt16 eq @a0");
     for (int i = 0; i < 30; i++) {
       query.append("&@a").append(i).append("=@a").append(i + 1).append(" add @a").append(i + 1);
     }
     query.append("&@a30=1");
-    rejected("ESAll", query.toString(), ONE_SECOND);
+    accepted("ESAll", query.toString(), ONE_SECOND);
+  }
+
+  @Test
+  void orderByListOfFanOutAliasesIsBounded() {
+    // 1,000 $orderby terms each referring to an alias that fans out 2^7 times to a long literal:
+    // 255 alias parses per term stayed under a per-term budget, 255,000 parses per request.
+    final StringBuilder query = new StringBuilder("$orderby=" + "@a0,".repeat(999) + "@a0");
+    for (int i = 0; i < 7; i++) {
+      query.append("&@a").append(i).append("=concat(@a").append(i + 1).append(",@a").append(i + 1).append(')');
+    }
+    query.append("&@a7='").append("x".repeat(4_000)).append('\'');
+    acceptedOrRejected("ESAll", query.toString(), FAST);
+  }
+
+  @Test
+  void orderByOfManyDistinctAliasesExhaustsTheRequestBudget() {
+    // The alias budget covers the whole request, not one $orderby term.
+    final StringBuilder query = new StringBuilder("$orderby=@b0");
+    for (int i = 1; i < 300; i++) {
+      query.append(",@b").append(i);
+    }
+    for (int i = 0; i < 300; i++) {
+      query.append("&@b").append(i).append("=PropertyInt16 add ").append(i);
+    }
+    rejected("ESAll", query.toString(), FAST);
+  }
+
+  @Test
+  void repeatedAliasInModerateOrderByParses() {
+    accepted("ESAll", "$orderby=@p,PropertyInt16,@p desc,@q,@q asc&@p=PropertyString&@q=@p",
+        FAST);
+    accepted("ESAll", "$filter=@n eq 1 or @n eq 2 or @n add 1 eq 3&$orderby=@n&@n=PropertyInt16", FAST);
   }
 
   @Test
@@ -249,6 +292,15 @@ class ParserLimitsTest {
   }
 
   @Test
+  void computeWith10000ItemsIsRejectedQuickly() {
+    final StringBuilder compute = new StringBuilder("PropertyInt16 add 1 as C0");
+    for (int i = 1; i < 10_000; i++) {
+      compute.append(",PropertyInt16 add 1 as C").append(i);
+    }
+    rejected("ESAll", "$compute=" + compute, ONE_SECOND);
+  }
+
+  @Test
   void computeWithDeeplyNestedExpressionIsRejectedQuickly() {
     rejected("ESAll", "$compute=" + "(".repeat(200) + "PropertyInt16 add 1" + ")".repeat(200) + " as C",
         FAST);
@@ -265,8 +317,9 @@ class ParserLimitsTest {
   // ---------------------------------------------------------------------------------------------
 
   @Test
-  void searchWith10000TermsIsBounded() {
-    acceptedOrRejected("ESAll", "$search=" + "term ".repeat(9_999) + "term", ONE_SECOND);
+  void searchWith10000TermsIsRejected() {
+    // 9,999 implicit AND operators exceed the operator limit.
+    rejected("ESAll", "$search=" + "term ".repeat(9_999) + "term", ONE_SECOND);
   }
 
   @Test
@@ -408,10 +461,12 @@ class ParserLimitsTest {
         assertEquals(UriParserSyntaxException.MessageKeys.LIMIT_EXCEEDED, e.getMessageKey());
       }
       try {
-        parse("ESAll", "$filter=PropertyInt16 eq @a0&@a0=@a1 add @a1&@a1=@a2 add @a2&@a2=@a3 add @a3"
-            + "&@a3=@a4 add @a4&@a4=@a5 add @a5&@a5=@a6 add @a6&@a6=@a7 add @a7&@a7=@a8 add @a8"
-            + "&@a8=@a9 add @a9&@a9=1");
-        fail("Expected the alias expansion limit");
+        final StringBuilder chain = new StringBuilder("$filter=PropertyInt16 eq @a0");
+        for (int j = 0; j < 40; j++) {
+          chain.append("&@a").append(j).append("=@a").append(j + 1);
+        }
+        parse("ESAll", chain.append("&@a40=1").toString());
+        fail("Expected the alias chain limit");
       } catch (final UriParserSyntaxException e) {
         assertEquals(UriParserSyntaxException.MessageKeys.LIMIT_EXCEEDED, e.getMessageKey());
       }

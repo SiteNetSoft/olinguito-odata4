@@ -63,6 +63,18 @@ public class SearchParser {
   }
 
   protected SearchExpression parse(final List<SearchQueryToken> tokens) throws SearchParserException {
+    // The operator budget covers one $search.
+    enter();
+    ParserLimits.beginExpression();
+    try {
+      return parseTokens(tokens);
+    } finally {
+      ParserLimits.endExpression();
+      ParserLimits.exit();
+    }
+  }
+
+  private SearchExpression parseTokens(final List<SearchQueryToken> tokens) throws SearchParserException {
     this.tokens = tokens.iterator();
     nextToken();
     if (token == null) {

@@ -15,6 +15,12 @@
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser;
 
+import java.util.HashMap;
+import java.util.Map;
+
+import org.sitenetsoft.olinguito.commons.api.edm.EdmType;
+import org.sitenetsoft.olinguito.server.api.uri.queryoption.expression.Expression;
+
 /**
  * The limits the URI parser enforces on hostile input, in one place.
  * <p>
@@ -25,7 +31,12 @@ package org.sitenetsoft.olinguito.server.core.uri.parser;
  * depth. The parsers of those constructs create one another, so the depth is kept per thread
  * for the duration of one outermost parse: it mirrors the depth of the Java call stack and
  * is released as soon as the outermost parse returns, normally or by an exception.
- * The operator and alias budgets are reset with it.
+ * {@link Parser#parseUri} is such an outermost parse, so the alias budgets and the parsed alias
+ * values cover a whole request; the operator budget covers one expression (or one
+ * <code>$search</code>), alias values and nested expressions included.
+ * <p>
+ * Internal: this class is public only because the search parsers live in a subpackage.
+ * It is not API and may change without notice.
  * <p>
  * A request that exceeds a limit is rejected with a {@link UriParserSyntaxException}
  * (400 Bad Request); it never reaches a {@link StackOverflowError} or an unbounded amount of work.
@@ -40,13 +51,14 @@ public final class ParserLimits {
   public static final int MAX_NESTING_DEPTH = 128;
 
   /**
-   * Maximum number of operators (binary and unary) in one outermost expression or
-   * <code>$search</code> parse, alias values included. The operator chains themselves are parsed
+   * Maximum number of operators (binary and unary) in one expression or <code>$search</code>,
+   * alias values and nested expressions included. The operator chains themselves are parsed
    * iteratively, but they build trees as deep as they are long, and the expression visitors of
-   * applications walk those trees recursively. 1,000 operators allow an <code>or</code> chain of
-   * 500 comparisons; a value list belongs in the <code>in</code> operator, which is not limited.
+   * applications walk those trees recursively; 5,000 levels are still well within a thread's stack.
+   * A generated <code>or</code> chain that fills an 8 kB URL (a multi-select of a UI) has about
+   * 1,500 operators.
    */
-  public static final int MAX_OPERATORS = 1_000;
+  public static final int MAX_OPERATORS = 5_000;
 
   /**
    * Maximum number of items in one list of <code>$orderby</code>, <code>$select</code> or
@@ -61,9 +73,10 @@ public final class ParserLimits {
   public static final int MAX_ALIAS_DEPTH = 32;
 
   /**
-   * Maximum number of alias-value parses in one outermost parse. Each reference to an alias
-   * parses its value again, so aliases that refer twice to the next one would otherwise cost
-   * 2^n parses for n aliases.
+   * Maximum number of alias-value parses in one request. A value is parsed once per request,
+   * alias name, expected type and referring type (see {@link #cachedAliasValue}), so the budget
+   * limits the distinct parses; without that, aliases that refer twice to the next one would cost
+   * 2^n parses for n aliases, and every <code>$orderby</code> term would start afresh.
    */
   public static final int MAX_ALIAS_EXPANSIONS = 256;
 
@@ -77,10 +90,14 @@ public final class ParserLimits {
 
   private static final class State {
     private int depth;
+    private int expressionNesting;
     private int operators;
     private int aliasDepth;
     private int aliasExpansions;
+    private Map<AliasValueKey, Expression> aliasValues;
   }
+
+  private record AliasValueKey(String name, EdmType type, EdmType referringType) {}
 
   private static final ThreadLocal<State> STATE = new ThreadLocal<>();
 
@@ -88,7 +105,7 @@ public final class ParserLimits {
 
   /**
    * Enters one nesting level. Every successful call must be paired with {@link #exit()}
-   * in a <code>finally</code> block.
+   * in a <code>finally</code> block. Internal, not API.
    * @return <code>false</code>, without entering, if the maximum nesting depth has been reached
    */
   public static boolean tryEnter() {
@@ -104,7 +121,10 @@ public final class ParserLimits {
     return true;
   }
 
-  /** Leaves the nesting level entered by {@link #tryEnter()}; the budgets are reset at the outermost level. */
+  /**
+   * Leaves the nesting level entered by {@link #tryEnter()}; the budgets are reset at the outermost level.
+   * Internal, not API.
+   */
   public static void exit() {
     final State state = STATE.get();
     if (state != null && --state.depth <= 0) {
@@ -113,7 +133,28 @@ public final class ParserLimits {
   }
 
   /**
-   * Counts one operator against {@link #MAX_OPERATORS}; to be called within an entered level.
+   * Starts an expression (or a <code>$search</code>) within an entered level: the outermost one
+   * resets the operator budget, nested ones (function parameters, alias values, <code>$count</code>
+   * options) share it. Must be paired with {@link #endExpression()}. Internal, not API.
+   */
+  public static void beginExpression() {
+    final State state = STATE.get();
+    if (state != null && state.expressionNesting++ == 0) {
+      state.operators = 0;
+    }
+  }
+
+  /** Ends the expression started by {@link #beginExpression()}. Internal, not API. */
+  public static void endExpression() {
+    final State state = STATE.get();
+    if (state != null) {
+      state.expressionNesting--;
+    }
+  }
+
+  /**
+   * Counts one operator against {@link #MAX_OPERATORS}; to be called within an expression.
+   * Internal, not API.
    * @return <code>false</code> if the operator exceeds the limit
    */
   public static boolean tryCountOperator() {
@@ -139,6 +180,29 @@ public final class ParserLimits {
     }
     state.aliasDepth++;
     state.aliasExpansions++;
+  }
+
+  /**
+   * Returns the value already parsed for an alias in this request, for the same expected type and
+   * referring type, so that repeated references cost one parse.
+   * @return the parsed value or <code>null</code>
+   */
+  static Expression cachedAliasValue(final String name, final EdmType type, final EdmType referringType) {
+    final State state = STATE.get();
+    return state == null || state.aliasValues == null ? null :
+        state.aliasValues.get(new AliasValueKey(name, type, referringType));
+  }
+
+  /** Remembers a parsed alias value for the rest of the request, see {@link #cachedAliasValue}. */
+  static void cacheAliasValue(final String name, final EdmType type, final EdmType referringType,
+      final Expression value) {
+    final State state = STATE.get();
+    if (state != null) {
+      if (state.aliasValues == null) {
+        state.aliasValues = new HashMap<>();
+      }
+      state.aliasValues.put(new AliasValueKey(name, type, referringType), value);
+    }
   }
 
   /** Leaves the alias resolution entered by {@link #enterAlias()}. */
@@ -187,7 +251,7 @@ public final class ParserLimits {
   }
 
   /**
-   * Shortens request-derived message parameters to {@link #MAX_ECHO_LENGTH} characters.
+   * Shortens request-derived message parameters to {@link #MAX_ECHO_LENGTH} characters. Internal, not API.
    * @param parameters the parameters of an error message, may be <code>null</code>
    * @return the parameters, shortened where needed (a copy only if one had to be shortened)
    */

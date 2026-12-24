@@ -25,7 +25,7 @@
  * Copyright 2026 SiteNetSoft - OData 4.01: malformed optional-parameter default values are rejected with 400
  * Copyright 2026 SiteNetSoft - Tier 7 Tasks 5/6: reinterpret quoted literals against the expected type
  * Copyright 2026 SiteNetSoft - parser review: alias resolution is bounded (chain length, number of expansions)
- *   and no longer copies the alias map per level
+ *   and no longer copies the alias map per level; a value is parsed once per request and type
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser;
 
@@ -292,6 +292,12 @@ public class ParserHelper {
         aliasTokenizer = new UriTokenizer(alias.getText());
         // Every reference parses the value again, so the chain length and the number of
         // expansions are limited; otherwise aliases referring twice to the next one cost 2^n parses.
+        // A value is parsed once per request, name, expected type and referring type.
+        final Expression cached = ParserLimits.cachedAliasValue(name, type, referringType);
+        if (cached != null) {
+          ((AliasQueryOptionImpl) alias).setAliasValue(cached);
+          return alias;
+        }
         ParserLimits.enterAlias();
         try {
           // Don't pass on the current alias to avoid circular references.
@@ -302,6 +308,7 @@ public class ParserHelper {
           if (aliasTokenizer.next(TokenKind.EOF)
               && (expressionType == null || type == null || expressionType.equals(type))) {
             ((AliasQueryOptionImpl) alias).setAliasValue(expression);
+            ParserLimits.cacheAliasValue(name, type, referringType, expression);
           } else {
             throw new UriParserSemanticException("Illegal value for alias '" + alias.getName() + "'.",
                 UriParserSemanticException.MessageKeys.UNKNOWN_PART, alias.getText());
