@@ -107,8 +107,8 @@
     <hc.core5.version>5.4.3</hc.core5.version>
     <okhttp.version>5.4.0</okhttp.version>
     <jackson.version>2.23.1</jackson.version>
-    <jackson-annotations.version>2.22</jackson-annotations.version>
-    <jackson-databind.version>2.22.1</jackson-databind.version>
+    <jackson-annotations.version>2.23</jackson-annotations.version>
+    <jackson-databind.version>${jackson.version}</jackson-databind.version>
     <aalto-xml.version>1.4.0</aalto-xml.version>
     <woodstox.stax2-api.version>4.3.0</woodstox.stax2-api.version>
     <xmlunit.version>2.13.0</xmlunit.version>
