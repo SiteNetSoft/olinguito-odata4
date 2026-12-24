@@ -13,14 +13,18 @@ jobs:
   build:
 
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        java: [17, 21, 25]
 
     steps:
     - uses: actions/checkout@v4
-    - name: Set up JDK 17 (Corretto)
-      uses: actions/setup-java@v3
+    - name: Set up JDK ${{ matrix.java }} (Temurin)
+      uses: actions/setup-java@v4
       with:
-        java-version: '17'
-        distribution: 'corretto'
+        java-version: ${{ matrix.java }}
+        distribution: 'temurin'
         cache: maven
     - name: Build with Maven
-      run: mvn -B install --file pom.xml --fail-at-end
+      run: mvn -T 4 -B verify --file pom.xml --fail-at-end

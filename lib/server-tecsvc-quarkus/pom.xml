@@ -35,10 +35,6 @@
     <name>Olinguito :: Server :: TecSvc :: Quarkus</name>
     <description>Technical Service implementation for Quarkus extension testing</description>
 
-    <properties>
-        <quarkus.version>3.38.1</quarkus.version>
-    </properties>
-
     <dependencyManagement>
         <dependencies>
             <!-- Vert.x BOM before Quarkus BOM to override CVE-2026-1002 fix -->

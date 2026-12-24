@@ -96,7 +96,7 @@
     <commons.vfs.version>2.10.0</commons.vfs.version>
     <esigate.version>5.3</esigate.version>
     <cxf.version>4.1.8</cxf.version>
-    <netty.version>4.1.136.Final</netty.version>
+    <netty.version>4.1.142.Final</netty.version>
     <vertx.version>4.5.30</vertx.version>
 
     <velocity-engine.version>2.4.1</velocity-engine.version>
@@ -106,7 +106,7 @@
     <hc.client5.version>5.6.3</hc.client5.version>
     <hc.core5.version>5.4.3</hc.core5.version>
     <okhttp.version>5.4.0</okhttp.version>
-    <jackson.version>2.22.1</jackson.version>
+    <jackson.version>2.23.1</jackson.version>
     <jackson-annotations.version>2.22</jackson-annotations.version>
     <jackson-databind.version>2.22.1</jackson-databind.version>
     <aalto-xml.version>1.4.0</aalto-xml.version>
@@ -131,8 +131,8 @@
     <geronimo.version>1.0.1</geronimo.version>
 
     <tomcat.servlet.port>9080</tomcat.servlet.port>
-    <tomcat.version>10.1.57</tomcat.version>
-    <quarkus.version>3.38.1</quarkus.version>
+    <tomcat.version>10.1.63</tomcat.version>
+    <quarkus.version>3.39.5</quarkus.version>
 
     <!-- for osgi integration testing -->
     <osgi.version>4.2.0</osgi.version>
@@ -277,7 +277,7 @@
       <dependency>
         <groupId>org.json</groupId>
         <artifactId>json</artifactId>
-        <version>20251224</version>
+        <version>20261213</version>
         <scope>provided</scope>
       </dependency>
       <dependency>
@@ -441,7 +441,7 @@
         <plugin>
           <groupId>org.jacoco</groupId>
           <artifactId>jacoco-maven-plugin</artifactId>
-          <version>0.8.12</version>
+          <version>0.8.16</version>
         </plugin>
         <plugin>
           <groupId>org.owasp</groupId>
