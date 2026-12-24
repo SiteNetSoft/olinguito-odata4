@@ -575,6 +575,8 @@
               <resourceBundles>
                 <resourceBundle>org.apache.apache.resources:apache-jar-resource-bundle:1.5</resourceBundle>
               </resourceBundles>
+              <!-- one fragment for every module: keeps the upstream attribution in the generated NOTICE -->
+              <appendedResourcesDirectory>${maven.multiModuleProjectDirectory}/src/main/appended-resources</appendedResourcesDirectory>
             </configuration>
           </execution>
         </executions>

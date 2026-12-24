@@ -72,7 +72,9 @@ shipped_modules() {
   deploy_skipped "${base}" || echo "${base}"
   while IFS= read -r m; do
     dir="${base}/${m}"
-    [[ -f "${dir}/pom.xml" ]] && shipped_modules "${dir}"
+    if [[ -f "${dir}/pom.xml" ]]; then
+      shipped_modules "${dir}"
+    fi
   done < <(child_modules "${base}")
 }
 
@@ -137,8 +139,25 @@ mode_staging() {
   while IFS= read -r f; do err "maven-metadata present: ${f}"; done \
     < <(find "${staging}" -name 'maven-metadata.xml*')
 
+  # Nothing but org/sitenetsoft/olinguito may sit on the group path (Central would reject or, worse, accept it).
+  while IFS= read -r f; do
+    case "${f#"${staging}"/}" in
+      org|org/sitenetsoft|org/sitenetsoft/olinguito) ;;
+      *) err "unexpected entry outside ${GROUP_PATH}: ${f#"${staging}"/}" ;;
+    esac
+  done < <(find "${staging}" -mindepth 1 -maxdepth 3 | sort)
+  while IFS= read -r f; do
+    [[ -d "${f}" ]] || err "unexpected file next to the artifact directories: ${f#"${staging}"/}"
+  done < <(find "${base}" -mindepth 1 -maxdepth 1 -not -type d)
+  # Every staged artifact file needs a checksum beside it (.sha1 or .md5); Maven does not checksum .asc files.
+  while IFS= read -r f; do
+    [[ -e "${f}.sha1" || -e "${f}.md5" ]] || err "missing checksum for ${f#"${staging}"/}"
+  done < <(find "${staging}" -type f -not -name '*.asc' -not -name '*.sha1' -not -name '*.md5' -not -name '*.sha256' -not -name '*.sha512')
+
   local present=()
+  shopt -s nullglob
   for d in "${base}"/*/; do present+=("$(basename "${d}")"); done
+  shopt -u nullglob
   for id in "${present[@]}"; do
     [[ " ${expected[*]} " == *" ${id} "* ]] || err "unexpected artifact ${id}"
   done

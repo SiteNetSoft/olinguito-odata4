@@ -74,6 +74,10 @@ mvn verify
 mvn -B -Pbuild.fast install
 ```
 
+## Releasing
+
+See the [release runbook](./docs/RELEASING.md).
+
 ## Documentation
 
 Complete documentation is available in the [docs](./docs/) directory:
