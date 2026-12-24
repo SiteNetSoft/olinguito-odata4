@@ -259,7 +259,10 @@ Quarkus CDI extension for the OData client:
 - Named/multi-client support via CDI qualifiers
 - Build-time optimization for native image compilation
 - `quarkus.odata-client[.<name>].service-root` and the HTTP settings are read at run time; only `enabled` is fixed at build time
-- An application bean implementing `ODataClientAuthenticator` supplies a bearer token per request, sent as `Authorization: Bearer` on top of the client's `HttpClientFactory`
+- An application bean implementing `ODataClientAuthenticator` supplies a bearer token per request, sent as `Authorization: Bearer` on top of the client's `HttpClientFactory`. Which requests get it:
+  - with a `service-root`, only requests to the service root's origin (scheme, host and port); requests to any other origin are sent without the token (logged at DEBUG with the host only);
+  - without a `service-root`, every request of the client gets the token;
+  - an `Authorization` header the caller sets on the request always wins and is never replaced or removed. This is the way to authenticate a cross-origin `nextLink` or media link on purpose.
 
 ## Key Design Patterns
 

@@ -17,6 +17,7 @@
  * under the License.
  *
  * Copyright 2026 SiteNetSoft - Added fluent builder() API with adapter selection
+ * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): LinkageError mapped in withOkHttp
  */
 package org.sitenetsoft.olinguito.client.core;
 
@@ -142,16 +143,20 @@ public final class ODataClientFactory {
      * @throws IllegalStateException if the OkHttp adapter is not available
      */
     public Builder withOkHttp() {
+      this.clientFactory = (HttpClientFactory) instantiateAdapter(OKHTTP_CLIENT_FACTORY);
+      this.requestFactory = (HttpUriRequestFactory) instantiateAdapter(OKHTTP_URI_REQUEST_FACTORY);
+      return this;
+    }
+
+    /**
+     * Instantiates an optional adapter class by its (constant) name. A missing adapter, or an
+     * adapter whose own dependency (OkHttp itself) is missing, fails with one
+     * {@link IllegalStateException} that says which dependency to add.
+     */
+    static Object instantiateAdapter(final String className) {
       try {
-        final Class<?> clientFactoryClass =
-            Class.forName(OKHTTP_CLIENT_FACTORY);
-        final Class<?> requestFactoryClass =
-            Class.forName(OKHTTP_URI_REQUEST_FACTORY);
-        this.clientFactory = (HttpClientFactory) clientFactoryClass
-            .getDeclaredConstructor().newInstance();
-        this.requestFactory = (HttpUriRequestFactory) requestFactoryClass
-            .getDeclaredConstructor().newInstance();
-      } catch (ClassNotFoundException e) {
+        return Class.forName(className).getDeclaredConstructor().newInstance();
+      } catch (ClassNotFoundException | LinkageError e) {
         throw new IllegalStateException(
             "OkHttp adapter not found on classpath. "
                 + "Add odata-client-adapter-okhttp dependency.", e);
@@ -160,7 +165,6 @@ public final class ODataClientFactory {
         throw new IllegalStateException(
             "Failed to instantiate OkHttp adapter factories.", e);
       }
-      return this;
     }
 
     /**

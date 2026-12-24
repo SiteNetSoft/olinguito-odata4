@@ -12,6 +12,8 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): bearer token bound to the service-root origin
  */
 package org.sitenetsoft.olinguito.client.adapter.quarkus.runtime;
 
@@ -20,11 +22,22 @@ import java.util.Optional;
 /**
  * Supplies bearer tokens for OData clients.
  * <p>
- * When the application provides a CDI bean implementing this interface, every request of every
- * OData client produced by the extension carries {@code Authorization: Bearer <token>}, with the
- * token returned for that client's name. The bean is asked on every request and nothing is
- * cached, so it may return a fresh or rotated token each time. Returning {@link Optional#empty()}
- * sends the request without the header. Without such a bean no header is added.
+ * When the application provides a CDI bean implementing this interface, the requests of the OData
+ * clients produced by the extension carry {@code Authorization: Bearer <token>}, with the token
+ * returned for that client's name, by these rules:
+ * <ul>
+ *   <li>When the client has a {@code quarkus.odata-client[.<name>].service-root}, only requests to
+ *       the service root's origin (scheme, host and port) carry the token. A request to any other
+ *       origin (a {@code nextLink}, a media link, any URI on another host) is sent without it, and
+ *       the host is logged at DEBUG.</li>
+ *   <li>Without a {@code service-root}, every request of the client carries the token.</li>
+ *   <li>An {@code Authorization} header the caller sets on the request always wins and is sent as
+ *       set, to any origin: it is the way to authenticate a cross-origin link on purpose.</li>
+ * </ul>
+ * The bean is asked on every request that gets the token and nothing is cached, so it may return
+ * a fresh or rotated token each time; it is called concurrently from the threads sending requests.
+ * Returning {@link Optional#empty()} sends the request without the header. Without such a bean no
+ * header is added.
  * <p>
  * The bearer decorator wraps whatever {@code HttpClientFactory} the client otherwise uses
  * (the adapter default, a configured basic-auth or proxy factory, or a user-supplied

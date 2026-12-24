@@ -688,6 +688,17 @@ ODataEntityRequest<ClientEntity> request = // ...
 request.addCustomHeader("Authorization", "Bearer " + accessToken);
 ```
 
+With the Quarkus extension (`client-adapter-quarkus`), an application bean implementing
+`ODataClientAuthenticator` supplies the bearer token instead, asked on every request:
+
+- When the client has `quarkus.odata-client[.<name>].service-root`, the token is added only to
+  requests whose origin (scheme, host, port) is the service root's. A `nextLink`, media link or any
+  other URI on another host is requested without it, so a link returned by a service cannot carry
+  the token elsewhere.
+- Without a `service-root`, every request of the client gets the token.
+- An `Authorization` header set on the request (`addCustomHeader` as above) always wins; set it
+  explicitly to send credentials to another origin on purpose.
+
 ## See Also
 
 * [Getting Started Guide](../getting-started.md)

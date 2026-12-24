@@ -91,6 +91,17 @@ public class JsonDeserializer implements ODataDeserializer {
     return MAPPER.getFactory().createParser(input);
   }
 
+  /**
+   * Reads a whole document as a tree with the client's read constraints.
+   *
+   * @param input the document
+   * @return the tree ({@code MissingNode} for empty input, as {@code ObjectMapper.readTree})
+   * @throws IOException if the document cannot be read or breaks a read constraint
+   */
+  public static JsonNode readTree(final InputStream input) throws IOException {
+    return MAPPER.readTree(input);
+  }
+
   protected final Pattern CUSTOM_ANNOTATION = Pattern.compile("(.+)@(.+)\\.(.+)");
 
   protected final boolean serverMode;

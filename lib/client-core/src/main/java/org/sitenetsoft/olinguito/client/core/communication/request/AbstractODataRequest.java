@@ -356,14 +356,6 @@ public abstract class AbstractODataRequest extends AbstractRequest implements OD
     return response;
   }
 
-    /**
-   * Gets an empty response that can be initialized by a stream.
-   * <br/>
-   * This method has to be used to build response items about a batch request.
-   *
-   * @param <V> ODataResponse type.
-   * @return empty OData response instance.
-   */
   /** Headers whose values are credentials and are never written to a log. */
   private static final Set<String> SENSITIVE_HEADERS = Set.of(
       "authorization", "proxy-authorization", "cookie", "set-cookie");
@@ -379,6 +371,14 @@ public abstract class AbstractODataRequest extends AbstractRequest implements OD
     return name != null && SENSITIVE_HEADERS.contains(name.toLowerCase(Locale.ROOT)) ? "<redacted>" : value;
   }
 
+    /**
+   * Gets an empty response that can be initialized by a stream.
+   * <br/>
+   * This method has to be used to build response items about a batch request.
+   *
+   * @param <V> ODataResponse type.
+   * @return empty OData response instance.
+   */
   @SuppressWarnings("unchecked")
   public <V extends ODataResponse> V getResponseTemplate() {
     for (Class<?> clazz : this.getClass().getDeclaredClasses()) {

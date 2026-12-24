@@ -18,6 +18,7 @@ package org.sitenetsoft.olinguito.client.core.serialization;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -74,6 +75,15 @@ class HostilePayloadTest {
     worker.start();
     worker.join();
     assertNull(failure.get(), () -> "deserialization failed with " + failure.get());
+  }
+
+  @Test
+  void deeplyNestedJsonMetadataIsAParseError() {
+    final String deep = "{\"$Version\":\"4.01\",\"x\":" + "[".repeat(JsonDeserializer.MAX_NESTING_DEPTH + 10)
+        + "]".repeat(JsonDeserializer.MAX_NESTING_DEPTH + 10) + "}";
+    final IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+        () -> CLIENT.getDeserializer(ContentType.APPLICATION_JSON).toJSONMetadata(utf8(deep)));
+    assertTrue(String.valueOf(e.getCause()).contains("nesting depth"), String.valueOf(e.getCause()));
   }
 
   @Test

@@ -138,16 +138,19 @@ class ApacheTransportSafetyTest {
     final URI target = URI.create("https://svc.example.com/odata");
     final AuthScope sameOrigin = new AuthScope(new HttpHost("https", "svc.example.com", 443));
     final AuthScope otherHost = new AuthScope(new HttpHost("https", "other.example.net", 443));
+    final AuthScope otherPort = new AuthScope(new HttpHost("https", "svc.example.com", 8443));
 
     final CredentialsProvider basic = new BasicAuthHttpClientFactory("user", "secret")
         .createCredentialsProvider(HttpMethod.GET, target);
     assertNotNull(basic.getCredentials(sameOrigin, null));
     assertNull(basic.getCredentials(otherHost, null));
+    assertNull(basic.getCredentials(otherPort, null), "a URI without a port means 443, not any port");
 
     final CredentialsProvider ntlm = new NTLMAuthHttpClientFactory("user", "secret", "ws", "DOMAIN")
         .createCredentialsProvider(HttpMethod.GET, target);
     assertNotNull(ntlm.getCredentials(sameOrigin, null));
     assertNull(ntlm.getCredentials(otherHost, null), "NTLM credentials are offered to any host");
+    assertNull(ntlm.getCredentials(otherPort, null), "a URI without a port means 443, not any port");
   }
 
   @Test

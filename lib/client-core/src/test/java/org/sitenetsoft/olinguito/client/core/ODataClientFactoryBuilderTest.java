@@ -17,6 +17,7 @@
  * under the License.
  *
  * Copyright 2026 SiteNetSoft - Tests for ODataClientFactory.builder() fluent API
+ * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): unlinkable adapter test
  */
 package org.sitenetsoft.olinguito.client.core;
 
@@ -24,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -156,4 +158,22 @@ class ODataClientFactoryBuilderTest {
     assertEquals(ContentType.MULTIPART_MIXED,
         config.getDefaultBatchAcceptFormat());
   }
+
+  /** Stands for an adapter class that is present but cannot be linked (its library is missing). */
+  static final class UnlinkableAdapter {
+    static {
+      if (Boolean.parseBoolean("true")) {
+        throw new IllegalStateException("simulated missing dependency");
+      }
+    }
+  }
+
+  @Test
+  void adapterThatCannotBeLinkedFailsWithTheDependencyHint() {
+    final IllegalStateException e = assertThrows(IllegalStateException.class,
+        () -> ODataClientFactory.Builder.instantiateAdapter(UnlinkableAdapter.class.getName()));
+    assertTrue(e.getMessage().contains("odata-client-adapter-okhttp"), e.getMessage());
+    assertInstanceOf(LinkageError.class, e.getCause());
+  }
 }
+

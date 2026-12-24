@@ -36,6 +36,8 @@ import io.quarkus.runtime.annotations.Recorder;
 
 import jakarta.enterprise.inject.Default;
 
+import org.jboss.logging.Logger;
+
 import org.sitenetsoft.olinguito.client.api.Configuration;
 import org.sitenetsoft.olinguito.client.api.EdmEnabledODataClient;
 import org.sitenetsoft.olinguito.client.api.ODataClient;
@@ -61,6 +63,8 @@ import org.sitenetsoft.olinguito.commons.api.http.HttpMethod;
  */
 @Recorder
 public class ODataClientRecorder {
+
+    private static final Logger LOG = Logger.getLogger(ODataClientRecorder.class);
 
     static final String AUTHORIZATION = "Authorization";
 
@@ -209,7 +213,8 @@ public class ODataClientRecorder {
                 composeHttpClientFactory(clientName, adapterDefault, userFactory, clientConfig),
                 clientName,
                 authenticator,
-                serviceRootOrigin(clientName, clientConfig));
+                // The origin matters only to a bearer token; without one any service root may boot
+                authenticator == null ? null : serviceRootOrigin(clientName, clientConfig));
     }
 
     /**
@@ -224,15 +229,17 @@ public class ODataClientRecorder {
         if (serviceRoot.isEmpty()) {
             return null;
         }
-        String invalid = "OData client '" + clientName + "': "
-                + propertyName(clientName, "service-root") + " must be an absolute http(s) URI";
+        String invalid = "OData client '" + clientName + "': an ODataClientAuthenticator bean binds the"
+                + " bearer token to the service root's origin, so " + propertyName(clientName, "service-root")
+                + " must be an absolute http(s) URI with a host the JDK can parse (java.net.URI)";
         URI root;
         try {
             root = URI.create(serviceRoot.get());
         } catch (IllegalArgumentException e) {
             throw new IllegalStateException(invalid, e);
         }
-        if (root.getScheme() == null || root.getHost() == null) {
+        if (root.getHost() == null
+                || !("http".equalsIgnoreCase(root.getScheme()) || "https".equalsIgnoreCase(root.getScheme()))) {
             throw new IllegalStateException(invalid);
         }
         return root;
@@ -421,7 +428,12 @@ public class ODataClientRecorder {
                 return;
             }
             if (serviceRoot != null && !sameOrigin(serviceRoot, request.getURI())) {
-                // The token belongs to the service; another host never receives it
+                // The token belongs to the service; another origin never receives it
+                if (LOG.isDebugEnabled()) {
+                    URI target = request.getURI();
+                    LOG.debugf("OData client '%s': bearer token withheld from %s, not the service root's origin",
+                            clientName, target == null ? "<no URI>" : target.getHost());
+                }
                 return;
             }
             authenticator.bearerToken(clientName)

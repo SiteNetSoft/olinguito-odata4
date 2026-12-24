@@ -18,6 +18,7 @@
  *
  * Copyright 2026 SiteNetSoft - Read CSDL JSON metadata in the client deserializer
  * Copyright 2026 SiteNetSoft - Tier 6 Wave 1: kept the collection navigation property $Nullable prohibition
+ * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): shared JSON mapper with read constraints
  */
 package org.sitenetsoft.olinguito.client.core.edm.xml;
 
@@ -35,12 +36,12 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.sitenetsoft.olinguito.client.api.edm.xml.Reference;
 import org.sitenetsoft.olinguito.client.api.edm.xml.XMLMetadata;
+import org.sitenetsoft.olinguito.client.core.serialization.JsonDeserializer;
 import org.sitenetsoft.olinguito.commons.api.edm.constants.ODataServiceVersion;
 import org.sitenetsoft.olinguito.commons.api.edm.geo.SRID;
 import org.sitenetsoft.olinguito.commons.api.edm.provider.CsdlAction;
@@ -241,7 +242,7 @@ public final class ClientCsdlJsonMetadataParser {
    */
   public static XMLMetadata parse(final InputStream input) {
     try {
-      return new ClientCsdlJsonMetadataParser().readDocument(new ObjectMapper().readTree(input));
+      return new ClientCsdlJsonMetadataParser().readDocument(JsonDeserializer.readTree(input));
     } catch (IOException | RuntimeException e) {
       throw new IllegalArgumentException("Could not parse as CSDL JSON document", e);
     }

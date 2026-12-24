@@ -310,6 +310,46 @@ class ODataClientRecorderTest {
         assertTrue(e.getMessage().contains("quarkus.odata-client.billing.service-root"), e.getMessage());
     }
 
+    @Test
+    void callerSetAuthorizationIsStillSentToAnotherOrigin() {
+        HttpClientFactory factory = ODataClientRecorder.withAuthenticator(
+                new RecordingFactory(), "<default>", name -> Optional.of("tok-123"),
+                URI.create("https://svc.example.com/odata"));
+        FakeRequest request = new FakeRequest(URI.create("https://media.example.net/blob/1"));
+        request.addHeader("Authorization", "Bearer caller-chosen");
+
+        factory.create(HttpMethod.GET, request.getURI()).execute(request);
+
+        assertEquals(Map.of("Authorization", "Bearer caller-chosen"), request.headers,
+                "the caller's header is the escape hatch for cross-origin links");
+    }
+
+    @Test
+    void serviceRootTheJdkCannotParseBootsWithoutAnAuthenticator() {
+        ODataClientsRuntimeConfig.ODataClientRuntimeConfig config =
+                clientConfig(Optional.of("http://odata_service:8080/odata"), false, Optional.empty());
+        assertDoesNotThrow(() -> ODataClientRecorder.buildHttpClientFactory(
+                "billing", new DefaultHttpClientFactory(), null, null, config));
+        assertDoesNotThrow(() -> recorder(Map.of("billing", config)).validateClient("billing"));
+    }
+
+    @Test
+    void serviceRootTheJdkCannotParseFailsWithAnAuthenticator() {
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> ODataClientRecorder.buildHttpClientFactory(
+                        "billing", new DefaultHttpClientFactory(), null, name -> Optional.of("tok"),
+                        clientConfig(Optional.of("http://odata_service:8080/odata"), false, Optional.empty())));
+        assertTrue(e.getMessage().contains("quarkus.odata-client.billing.service-root"), e.getMessage());
+        assertTrue(e.getMessage().contains("http(s) URI with a host the JDK can parse"), e.getMessage());
+    }
+
+    @Test
+    void nonHttpServiceRootFailsWithAnAuthenticator() {
+        assertThrows(IllegalStateException.class, () -> ODataClientRecorder.buildHttpClientFactory(
+                "billing", new DefaultHttpClientFactory(), null, name -> Optional.of("tok"),
+                clientConfig(Optional.of("ftp://files.example.com/odata"), false, Optional.empty())));
+    }
+
     private static String authorizationSentTo(HttpClientFactory factory, String uri) {
         FakeRequest request = new FakeRequest(URI.create(uri));
         factory.create(HttpMethod.GET, request.getURI()).execute(request);

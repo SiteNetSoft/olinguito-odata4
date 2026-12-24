@@ -31,6 +31,7 @@ import org.apache.hc.client5.http.auth.CredentialsProvider;
 import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.util.Timeout;
 import org.sitenetsoft.olinguito.client.api.http.ODataHttpClient;
 import org.sitenetsoft.olinguito.commons.api.http.HttpMethod;
@@ -101,6 +102,22 @@ public class DefaultHttpClientFactory extends AbstractHttpClientFactory {
       throw new IllegalArgumentException("The " + what + " must be positive; zero would mean no timeout");
     }
     return timeout;
+  }
+
+  /**
+   * The origin of a request URI as an {@link HttpHost} with its effective port (443 for https, 80
+   * for http when the URI names none), so that credentials scoped to it are not offered to another
+   * port of the same host.
+   *
+   * @param uri the request URI
+   * @return scheme, host and effective port
+   */
+  static HttpHost origin(final URI uri) {
+    int port = uri.getPort();
+    if (port == -1) {
+      port = "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
+    }
+    return new HttpHost(uri.getScheme(), uri.getHost(), port);
   }
 
   /**
