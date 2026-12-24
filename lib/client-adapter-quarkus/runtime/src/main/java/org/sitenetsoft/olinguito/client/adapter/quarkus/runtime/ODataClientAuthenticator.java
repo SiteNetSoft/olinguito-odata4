@@ -29,6 +29,10 @@ import java.util.Optional;
  * The bearer decorator wraps whatever {@code HttpClientFactory} the client otherwise uses
  * (the adapter default, a configured basic-auth or proxy factory, or a user-supplied
  * {@code HttpClientFactory} bean); it never replaces it.
+ * <p>
+ * Bearer and basic authentication are mutually exclusive per client: when this bean exists and
+ * {@code quarkus.odata-client[.<name>].basic-auth.enabled} is set for a client, the application
+ * fails at start.
  */
 public interface ODataClientAuthenticator {
 

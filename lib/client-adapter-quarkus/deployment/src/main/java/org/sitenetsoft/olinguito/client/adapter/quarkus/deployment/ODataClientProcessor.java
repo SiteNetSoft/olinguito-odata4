@@ -81,6 +81,10 @@ public class ODataClientProcessor {
     ODataClientBuildItem createBuildItem(ODataClientsBuildTimeConfig config) {
         Map<String, ODataClientBuildItem.ClientEntry> clients = new LinkedHashMap<>();
         for (var entry : config.clients().entrySet()) {
+            if (DEFAULT_CLIENT_GROUPS.contains(entry.getKey())) {
+                // quarkus.odata-client.basic-auth.enabled is the default client's group, not a client
+                continue;
+            }
             clients.put(entry.getKey(), new ODataClientBuildItem.ClientEntry(entry.getValue().enabled()));
         }
         for (String name : clientNames(ConfigProvider.getConfig().getPropertyNames())) {
@@ -124,8 +128,9 @@ public class ODataClientProcessor {
     }
 
     /**
-     * Creates synthetic CDI beans for each configured OData client. Both beans are created
-     * lazily from the run-time configuration; injecting the {@code EdmEnabledODataClient}
+     * Creates synthetic CDI beans for each configured OData client. The HTTP set-up of every
+     * enabled client is validated eagerly at run-time init; the beans themselves are created
+     * lazily from the run-time configuration, and injecting the {@code EdmEnabledODataClient}
      * requires the client's run-time {@code service-root}.
      */
     @BuildStep
@@ -140,6 +145,9 @@ public class ODataClientProcessor {
             if (!entry.getValue().enabled()) {
                 continue;
             }
+
+            // Fail at start, not on first use of the lazily created beans
+            recorder.validateClient(clientName);
 
             boolean isDefault = ODataClientNames.isDefault(clientName);
 

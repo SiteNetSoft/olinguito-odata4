@@ -139,13 +139,12 @@ public class ODataClientRecorder {
             String clientName,
             ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig) {
 
-        HttpClientFactory factory = composeHttpClientFactory(
+        config.setHttpClientFactory(buildHttpClientFactory(
                 clientName,
                 config.getHttpClientFactory(),
                 lookupBean(HttpClientFactory.class),
-                clientConfig);
-        config.setHttpClientFactory(
-                withAuthenticator(factory, clientName, lookupBean(ODataClientAuthenticator.class)));
+                lookupBean(ODataClientAuthenticator.class),
+                clientConfig));
 
         if (clientConfig == null) {
             return;
@@ -158,6 +157,50 @@ public class ODataClientRecorder {
         config.setUseXHTTPMethod(clientConfig.useXHttpMethod());
         config.setContinueOnError(clientConfig.continueOnError());
         config.setAddressingDerivedTypes(clientConfig.addressingDerivedTypes());
+    }
+
+    /**
+     * Validates the client's HTTP set-up at application start: resolves the user-supplied
+     * {@link HttpClientFactory} and {@link ODataClientAuthenticator} beans and composes the
+     * factory exactly as the client will, so misconfiguration fails at boot instead of on the
+     * first use of the lazily created client bean. The composed factory is discarded.
+     *
+     * @param clientName the client name ({@code "<default>"} or a named key)
+     */
+    public void validateClient(String clientName) {
+        ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig = clientConfig(clientName);
+        buildHttpClientFactory(
+                clientName,
+                adapterBuilder(clientConfig).build().getConfiguration().getHttpClientFactory(),
+                lookupBean(HttpClientFactory.class),
+                lookupBean(ODataClientAuthenticator.class),
+                clientConfig);
+    }
+
+    /**
+     * Builds the complete HTTP client factory of a client: {@link #composeHttpClientFactory}
+     * then the bearer decorator. A bearer authenticator and basic-auth are mutually exclusive
+     * per client, since both set the {@code Authorization} header and one would silently win.
+     *
+     * @return the factory to install on the client
+     */
+    static HttpClientFactory buildHttpClientFactory(
+            String clientName,
+            HttpClientFactory adapterDefault,
+            HttpClientFactory userFactory,
+            ODataClientAuthenticator authenticator,
+            ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig) {
+
+        if (authenticator != null && clientConfig != null && clientConfig.basicAuth().enabled()) {
+            throw new IllegalStateException("OData client '" + clientName
+                    + "': " + propertyName(clientName, "basic-auth.enabled")
+                    + " is set, but an ODataClientAuthenticator bean supplies a bearer token; both set the"
+                    + " Authorization header, so use one or the other");
+        }
+        return withAuthenticator(
+                composeHttpClientFactory(clientName, adapterDefault, userFactory, clientConfig),
+                clientName,
+                authenticator);
     }
 
     /**

@@ -240,6 +240,33 @@ class ODataClientRecorderTest {
         assertEquals(Map.of("authorization", "Basic abc"), request.headers);
     }
 
+    @Test
+    void bearerAuthenticatorAndBasicAuthAreExclusive() {
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> ODataClientRecorder.buildHttpClientFactory(
+                        "billing", new DefaultHttpClientFactory(), null, name -> Optional.of("tok"),
+                        clientConfig(Optional.empty(), true, Optional.empty())));
+        assertTrue(e.getMessage().contains("'billing'"), e.getMessage());
+        assertTrue(e.getMessage().contains("quarkus.odata-client.billing.basic-auth.enabled"), e.getMessage());
+        assertTrue(e.getMessage().contains("ODataClientAuthenticator"), e.getMessage());
+    }
+
+    @Test
+    void bearerAuthenticatorWithoutBasicAuthWrapsTheComposedFactory() {
+        HttpClientFactory user = new DefaultHttpClientFactory();
+        HttpClientFactory factory = ODataClientRecorder.buildHttpClientFactory(
+                "<default>", new DefaultHttpClientFactory(), user, name -> Optional.of("tok"),
+                clientConfig(Optional.empty(), false, Optional.empty()));
+        assertSame(user, assertInstanceOf(WrappingHttpClientFactory.class, factory).getWrappedHttpClientFactory());
+    }
+
+    @Test
+    void validateClientPassesForAPlainConfiguration() {
+        assertDoesNotThrow(() -> recorder(Map.of("billing",
+                clientConfig(Optional.empty(), true, Optional.of("http://proxy.example.com:3128"))))
+                .validateClient("billing"));
+    }
+
     /** A factory recording the client it creates and the clients it is asked to close. */
     private static final class RecordingFactory implements HttpClientFactory {
         final RecordingClient client = new RecordingClient();

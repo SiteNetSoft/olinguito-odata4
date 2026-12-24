@@ -31,9 +31,15 @@ import io.smallrye.config.WithUnnamedKey;
  * Build-time configuration for the OData client extension.
  * Supports multiple named clients via map-based configuration. Everything except
  * {@code enabled} is read at run time, see {@link ODataClientsRuntimeConfig}.
+ * <p>
+ * The phase is {@code BUILD_TIME}, not {@code BUILD_AND_RUN_TIME_FIXED}: this map shares the
+ * {@code quarkus.odata-client} prefix with the run-time groups, so at build time a property
+ * such as {@code quarkus.odata-client.basic-auth.enabled} also reads as the {@code enabled} flag
+ * of a client named {@code basic-auth}. A fixed phase would record that flag's default
+ * ({@code true}) for run time and override the run-time default of {@code basic-auth.enabled}.
  */
 @ConfigMapping(prefix = "quarkus.odata-client")
-@ConfigRoot(phase = ConfigPhase.BUILD_AND_RUN_TIME_FIXED)
+@ConfigRoot(phase = ConfigPhase.BUILD_TIME)
 public interface ODataClientsBuildTimeConfig {
 
     /**

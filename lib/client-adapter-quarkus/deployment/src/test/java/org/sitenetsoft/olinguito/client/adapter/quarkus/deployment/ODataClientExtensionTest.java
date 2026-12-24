@@ -15,11 +15,15 @@
  */
 package org.sitenetsoft.olinguito.client.adapter.quarkus.deployment;
 
+import java.util.Optional;
+
 import jakarta.inject.Inject;
 
+import io.quarkus.arc.Arc;
 import io.quarkus.test.QuarkusUnitTest;
 import io.smallrye.common.annotation.Identifier;
 
+import org.eclipse.microprofile.config.ConfigProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.sitenetsoft.olinguito.client.api.EdmEnabledODataClient;
@@ -30,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Integration tests for the OData client Quarkus extension: the application builds and boots
@@ -72,6 +77,23 @@ class ODataClientExtensionTest {
         assertNotNull(billingClient, "the named ODataClient is injectable");
         assertNotSame(client, billingClient, "the named client is its own instance");
         assertEquals("https://billing.example.com", billingEdmClient.getServiceRoot());
+    }
+
+    @Test
+    void runTimeGroupsOfTheDefaultClientAreNotClients() {
+        for (String group : new String[] {"basic-auth", "proxy"}) {
+            assertTrue(Arc.container().select(ODataClient.class, Identifier.Literal.of(group)).isUnsatisfied(),
+                    group + " is a configuration group of the default client, not a client name");
+        }
+    }
+
+    @Test
+    void basicAuthAndProxyAreOffByDefault() {
+        // The build-time enabled flag must not leak into the run-time groups' enabled flags
+        assertEquals(Optional.of(Boolean.FALSE), ConfigProvider.getConfig()
+                .getOptionalValue("quarkus.odata-client.basic-auth.enabled", Boolean.class));
+        assertEquals(Optional.of(Boolean.FALSE), ConfigProvider.getConfig()
+                .getOptionalValue("quarkus.odata-client.proxy.enabled", Boolean.class));
     }
 
     @Test

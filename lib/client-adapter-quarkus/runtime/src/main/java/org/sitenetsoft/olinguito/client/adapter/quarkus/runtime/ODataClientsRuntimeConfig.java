@@ -31,6 +31,11 @@ import io.smallrye.config.WithUnnamedKey;
 /**
  * Runtime configuration for the OData client extension.
  * Supports multiple named clients via map-based configuration.
+ * <p>
+ * Which clients exist is decided at build time: a named client is discovered from the
+ * {@code quarkus.odata-client.<name>.*} property names present at build time in dotted form
+ * (for example in {@code application.properties}). A client defined only through environment
+ * variables or only in a profile not active at build time gets no bean.
  */
 @ConfigMapping(prefix = "quarkus.odata-client")
 @ConfigRoot(phase = ConfigPhase.RUN_TIME)
@@ -126,7 +131,9 @@ public interface ODataClientsRuntimeConfig {
 
     /**
      * Basic authentication configuration group. Not combinable with a user-supplied
-     * {@code HttpClientFactory} bean, which builds the HTTP client itself.
+     * {@code HttpClientFactory} bean, which builds the HTTP client itself, nor with an
+     * {@link ODataClientAuthenticator} bean: both set {@code Authorization}, so the
+     * application fails at start when both apply to a client.
      */
     interface BasicAuthConfig {
 

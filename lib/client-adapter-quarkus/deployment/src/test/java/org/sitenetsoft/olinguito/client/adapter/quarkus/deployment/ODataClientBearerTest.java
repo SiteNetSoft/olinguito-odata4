@@ -41,6 +41,7 @@ import io.quarkus.test.QuarkusUnitTest;
 
 import org.eclipse.microprofile.config.ConfigProvider;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.sitenetsoft.olinguito.client.adapter.quarkus.runtime.ODataClientAuthenticator;
@@ -65,6 +66,8 @@ class ODataClientBearerTest {
     private static final String SEEN_AUTHORIZATION = "X-Seen-Authorization";
     private static final String SEEN_USER_FACTORY = "X-Seen-User-Factory";
 
+    private static HttpServer stub;
+
     private static final String SERVICE_ROOT = startStub() + "/odata";
 
     @RegisterExtension
@@ -81,6 +84,13 @@ class ODataClientBearerTest {
 
     @Inject
     TokenAuthenticator authenticator;
+
+    @AfterAll
+    static void stopStub() {
+        if (stub != null) {
+            stub.stop(0);
+        }
+    }
 
     @Test
     void bearerTokenIsSentOnEveryRequest() {
@@ -166,6 +176,7 @@ class ODataClientBearerTest {
             }));
             server.createContext("/", ODataClientBearerTest::serviceDocument);
             server.start();
+            stub = server;
             return "http://127.0.0.1:" + server.getAddress().getPort();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
