@@ -22,11 +22,13 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PrintWriter;
 import java.nio.channels.Channels;
 import java.nio.channels.WritableByteChannel;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.slf4j.Logger;
@@ -58,13 +60,21 @@ public final class ServletODataAdapter implements ODataServletHandler {
     private static final String REQUEST_MAPPING_ATTR = "requestMapping";
     private static final int COPY_BUFFER_SIZE = 8192;
 
+    private static final String CODE_SERVER_ERROR = "ServerError";
+    private static final String CODE_BAD_REQUEST = "BadRequest";
+    private static final String CODE_METHOD_NOT_ALLOWED = "MethodNotAllowed";
+    private static final String MSG_SERVER_ERROR = "Internal server error";
+
     private final ODataRequestHandler core;
 
     /**
      * Number of leading path segments that belong to the "service resolution"
      * part (see old ODataHttpHandlerImpl semantics).
      */
-    private int split = 0;
+    private volatile int split = 0;
+
+    /** Set on the first request; {@link #setSplit(int)} is rejected afterwards. */
+    private volatile boolean started = false;
 
     public ServletODataAdapter(ODataRequestHandler core) {
         this.core = core;
@@ -72,12 +82,16 @@ public final class ServletODataAdapter implements ODataServletHandler {
 
     @Override
     public void setSplit(int split) {
+        if (started) {
+            throw new IllegalStateException("split cannot be changed after the first request has been processed");
+        }
         this.split = split;
         core.setSplit(split);
     }
 
     @Override
     public void process(HttpServletRequest req, HttpServletResponse resp) {
+        started = true;
         ODataRequest odReq = new ODataRequest();
 
         try {
@@ -88,9 +102,9 @@ public final class ServletODataAdapter implements ODataServletHandler {
             // HTTP method (GET, POST, etc., including X-HTTP-Method override)
             try {
                 odReq.setMethod(extractMethod(req));
-            } catch (IllegalArgumentException e) {
-                // Invalid or ambiguous HTTP method - return 400 Bad Request
-                resp.sendError(HttpServletResponse.SC_BAD_REQUEST, e.getMessage());
+            } catch (RejectedRequestException e) {
+                // Fixed, non-echoing message; never reflect request data
+                sendError(resp, e.status, e.code, e.getMessage());
                 return;
             }
 
@@ -154,12 +168,41 @@ public final class ServletODataAdapter implements ODataServletHandler {
             }
 
         } catch (IOException e) {
-            // If something goes wrong at servlet I/O level, surface as 500
-            try {
-                resp.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, e.getMessage());
-            } catch (IOException ex) {
-                LOG.debug("Failed to send error response", ex);
-            }
+            // If something goes wrong at servlet I/O level, surface as 500 (detail only in the log)
+            LOG.error("I/O error while processing OData request", e);
+            sendError(resp, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, CODE_SERVER_ERROR, MSG_SERVER_ERROR);
+        } catch (RuntimeException e) {
+            LOG.error("Unexpected error while processing OData request", e);
+            sendError(resp, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, CODE_SERVER_ERROR, MSG_SERVER_ERROR);
+        }
+    }
+
+    /**
+     * Write an OData error body with a fixed message. Callers must never pass request
+     * data or exception messages as {@code message}.
+     */
+    private static void sendError(HttpServletResponse resp, int status, String code, String message) {
+        try {
+            resp.setStatus(status);
+            resp.setContentType("application/json;charset=UTF-8");
+            PrintWriter writer = resp.getWriter();
+            writer.write("{\"error\":{\"code\":\"" + code + "\",\"message\":\"" + message + "\"}}");
+            writer.flush();
+        } catch (IOException | RuntimeException ex) {
+            LOG.debug("Failed to send error response", ex);
+        }
+    }
+
+    /** Request rejected with a fixed, non-echoing message. */
+    private static final class RejectedRequestException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        private final int status;
+        private final String code;
+
+        RejectedRequestException(int status, String code, String message) {
+            super(message, null, false, false);
+            this.status = status;
+            this.code = code;
         }
     }
 
@@ -171,22 +214,15 @@ public final class ServletODataAdapter implements ODataServletHandler {
     /**
      * Determine the effective HTTP method, taking into account
      * X-HTTP-Method / X-HTTP-Method-Override for tunneling.
-     * This version throws IllegalArgumentException on invalid methods.
+     * Throws {@link RejectedRequestException} (fixed message) on invalid input.
      */
     private static HttpMethod extractMethod(final HttpServletRequest httpRequest) {
         HttpMethod httpRequestMethod;
-        String requestMethodName = httpRequest.getMethod();
-
         try {
-            httpRequestMethod = HttpMethod.valueOf(requestMethodName);
-        } catch (IllegalArgumentException e) {
-            // In the original code this became an ODataHandlerException.
-            // Here we let it bubble as IllegalArgumentException.
-            throw new IllegalArgumentException("HTTP method not allowed: " + requestMethodName, e);
-        }
-
-        if (httpRequestMethod != HttpMethod.POST) {
-            return httpRequestMethod;
+            httpRequestMethod = HttpMethod.valueOf(httpRequest.getMethod());
+        } catch (IllegalArgumentException | NullPointerException e) {
+            throw new RejectedRequestException(HttpServletResponse.SC_METHOD_NOT_ALLOWED,
+                    CODE_METHOD_NOT_ALLOWED, "Unsupported HTTP method");
         }
 
         String xHttpMethod = httpRequest.getHeader(HttpHeader.X_HTTP_METHOD);
@@ -194,17 +230,22 @@ public final class ServletODataAdapter implements ODataServletHandler {
 
         if (xHttpMethod == null && xHttpMethodOverride == null) {
             return httpRequestMethod;
-        } else if (xHttpMethod == null) {
-            return HttpMethod.valueOf(xHttpMethodOverride);
-        } else if (xHttpMethodOverride == null) {
-            return HttpMethod.valueOf(xHttpMethod);
-        } else {
-            if (!xHttpMethod.equalsIgnoreCase(xHttpMethodOverride)) {
-                throw new IllegalArgumentException(
-                        "Ambiguous X-HTTP-Methods: " + xHttpMethod + " vs " + xHttpMethodOverride
-                );
-            }
-            return HttpMethod.valueOf(xHttpMethod);
+        }
+        if (httpRequestMethod != HttpMethod.POST) {
+            throw new RejectedRequestException(HttpServletResponse.SC_BAD_REQUEST,
+                    CODE_BAD_REQUEST, "X-HTTP-Method is only allowed with POST");
+        }
+        if (xHttpMethod != null && xHttpMethodOverride != null
+                && !xHttpMethod.trim().equalsIgnoreCase(xHttpMethodOverride.trim())) {
+            throw new RejectedRequestException(HttpServletResponse.SC_BAD_REQUEST,
+                    CODE_BAD_REQUEST, "Conflicting X-HTTP-Method headers");
+        }
+        String value = xHttpMethod != null ? xHttpMethod : xHttpMethodOverride;
+        try {
+            return HttpMethod.valueOf(value.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new RejectedRequestException(HttpServletResponse.SC_BAD_REQUEST,
+                    CODE_BAD_REQUEST, "Invalid X-HTTP-Method value");
         }
     }
 
