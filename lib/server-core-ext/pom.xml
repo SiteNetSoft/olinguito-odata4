@@ -33,7 +33,7 @@
   <parent>
     <groupId>org.sitenetsoft.olinguito</groupId>
     <artifactId>odata-lib</artifactId>
-    <version>5.0.1-SNAPSHOT</version>
+    <version>5.0.1</version>
     <relativePath>..</relativePath>
   </parent>
   <dependencies>

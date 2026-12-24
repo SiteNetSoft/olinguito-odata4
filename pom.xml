@@ -36,7 +36,7 @@
 
   <groupId>org.sitenetsoft.olinguito</groupId>
   <artifactId>odata-parent</artifactId>
-  <version>5.0.1-SNAPSHOT</version>
+  <version>5.0.1</version>
   <packaging>pom</packaging>
 
   <name>Olinguito-OData</name>
@@ -145,7 +145,7 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.build.release.version>17</project.build.release.version>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-    <project.build.outputTimestamp>${maven.build.timestamp}</project.build.outputTimestamp>
+    <project.build.outputTimestamp>2026-12-24T22:57:55Z</project.build.outputTimestamp>
     <assembly.tarLongFileMode>posix</assembly.tarLongFileMode>
 
     <!-- release plugins, same versions as quarkus-topaz -->
