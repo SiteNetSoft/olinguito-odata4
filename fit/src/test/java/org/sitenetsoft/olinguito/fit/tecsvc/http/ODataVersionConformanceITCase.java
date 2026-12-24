@@ -17,6 +17,7 @@
  * under the License.
  *
  * Copyright 2026 SiteNetSoft - OLINGO-1314: Updated version error tests for sanitized messages
+ * Copyright 2026 SiteNetSoft - request path review: reworded unsupported-version message
  */
 package org.sitenetsoft.olinguito.fit.tecsvc.http;
 
@@ -55,7 +56,7 @@ public class ODataVersionConformanceITCase extends AbstractBaseTestITCase {
     assertEquals("4.0", connection.getHeaderField(HttpHeader.ODATA_VERSION));
 
     final String content = readBody(connection);
-    assertTrue(content.contains("OData version '4.0' is not supported."));
+    assertTrue(content.contains("Only OData version '4.0' is supported."));
     assertFalse(content.contains("3.0"));
   }
 
@@ -72,7 +73,7 @@ public class ODataVersionConformanceITCase extends AbstractBaseTestITCase {
     assertEquals("4.0", connection.getHeaderField(HttpHeader.ODATA_VERSION));
 
     final String content = readBody(connection);
-    assertTrue(content.contains("OData version '4.0' is not supported."));
+    assertTrue(content.contains("Only OData version '4.0' is supported."));
     assertFalse(content.contains("5.0"));
   }
 
@@ -89,7 +90,7 @@ public class ODataVersionConformanceITCase extends AbstractBaseTestITCase {
     assertEquals("4.0", connection.getHeaderField(HttpHeader.ODATA_VERSION));
 
     final String content = readBody(connection);
-    assertTrue(content.contains("OData version '4.0' is not supported."));
+    assertTrue(content.contains("Only OData version '4.0' is supported."));
     assertFalse(content.contains("3.0"));
   }
   
@@ -176,7 +177,7 @@ public class ODataVersionConformanceITCase extends AbstractBaseTestITCase {
     assertEquals("4.0", connection.getHeaderField(HttpHeader.ODATA_VERSION));
 
     final String content = readBody(connection);
-    assertTrue(content.contains("OData version '4.0' is not supported."));
+    assertTrue(content.contains("Only OData version '4.0' is supported."));
     assertFalse(content.contains("5.0"));
   }
 

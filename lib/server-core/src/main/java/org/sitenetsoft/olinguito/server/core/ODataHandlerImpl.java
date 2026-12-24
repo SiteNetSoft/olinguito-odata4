@@ -765,8 +765,8 @@ public class ODataHandlerImpl implements ODataHandler {
     try {
       valid = (odataVersion == null || ODataServiceVersion.isValidODataVersion(odataVersion))
           && (maxVersion == null || ODataServiceVersion.isValidMaxODataVersion(maxVersion));
-    } catch (final NumberFormatException e) {
-      // a version that is not a number is a malformed header, not a server failure
+    } catch (final RuntimeException e) {
+      // a version that is not a number (or not even a token) is a malformed header, not a server failure
       valid = false;
     }
     if (!valid) {

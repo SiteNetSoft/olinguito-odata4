@@ -23,7 +23,8 @@
  * Copyright 2026 SiteNetSoft - Tier 8 Wave 4: parse the $compute system query option first
  * Copyright 2026 SiteNetSoft - Tier 5 Wave 3 Task 1: key-as-segment URL convention
  * Copyright 2026 SiteNetSoft - request path review: an $entity $id must name an entity, never another
- * $entity (unbounded recursion) or a service, metadata or batch resource
+ * $entity (unbounded recursion) or a service, metadata or batch resource; an absolute $id must start with
+ * the service root followed by '/'
  */
 package org.sitenetsoft.olinguito.server.core.uri.parser;
 
@@ -220,9 +221,12 @@ public class Parser {
       if (null != contextUriInfo.getIdOption()) {
         String idOptionText = contextUriInfo.getIdOption().getText();
         if (idOptionText.startsWith(HTTP)) {
-          baseUri = UriDecoder.decode(baseUri);
-          if (idOptionText.contains(baseUri)) {
-            idOptionText = idOptionText.substring(baseUri.length() + 1);
+          baseUri = baseUri == null ? null : UriDecoder.decode(baseUri);
+          // The service root must be a prefix ending at a segment boundary: "contains" cut at the wrong
+          // offset when the root appeared later in the value, and past the end for the bare root.
+          final String rootPrefix = baseUri == null ? null : baseUri.endsWith("/") ? baseUri : baseUri + "/";
+          if (rootPrefix != null && idOptionText.startsWith(rootPrefix)) {
+            idOptionText = idOptionText.substring(rootPrefix.length());
           } else {
             throw new UriParserSemanticException("$id cannot have an absolute path",
                 UriParserSemanticException.MessageKeys.NOT_IMPLEMENTED_SYSTEM_QUERY_OPTION);

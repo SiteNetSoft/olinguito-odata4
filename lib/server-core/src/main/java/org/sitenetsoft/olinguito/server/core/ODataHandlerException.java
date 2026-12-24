@@ -50,7 +50,7 @@ public class ODataHandlerException extends ODataLibraryException {
     UNSUPPORTED_CONTENT_TYPE,
     /** parameter: content type */
     INVALID_CONTENT_TYPE,
-    /** parameter: version */
+    /** parameter: the supported version (never the requested one) */
     ODATA_VERSION_NOT_SUPPORTED,
     /** parameter: prefer header */
     INVALID_PREFER_HEADER,

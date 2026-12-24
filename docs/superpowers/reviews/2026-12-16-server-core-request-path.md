@@ -13,7 +13,8 @@ and `server-core-exceptions-i18n.properties`.
 
 Line numbers refer to the code before the fixes (commit `e416d5423`).
 
-Summary: 0 Critical, 6 Important (all fixed), 9 Minor (2 fixed, 7 deferred).
+Summary: 0 Critical, 7 Important (all fixed), 10 Minor (3 fixed, 7 deferred). I7, M3 and D8 and the
+second half of I2 were found in the first review round of these fixes.
 
 ## Findings
 
@@ -46,10 +47,15 @@ Summary: 0 Critical, 6 Important (all fixed), 9 Minor (2 fixed, 7 deferred).
   exception: 500 with body `For input string: "abc"` — a client fault reported as a server fault, and
   the header value reflected into the body. With I1's logging it would also let any client write
   ERROR log lines at will.
-- Fix: `validateODataVersion` treats a `NumberFormatException` as an unsupported version: 400 with the
-  existing fixed message (which names only the supported version, 4.0).
+  A value of only separators (`;`, `;;`) failed differently: `extractDataServiceVersionString` took
+  element 0 of an empty `split(";")` — `ArrayIndexOutOfBoundsException`, also a 500.
+- Fix: `ODataServiceVersion.extractDataServiceVersionString` returns `""` for an empty split, and
+  `validateODataVersion` treats any `RuntimeException` from the version check as an unsupported
+  version: 400 with the fixed message, reworded to `Only OData version '4.0' is supported.` (its only
+  parameter is the supported version, never the requested one).
 - Tests: `ODataHandlerImplTest.nonNumericODataVersionIsBadRequestWithoutEcho`,
-  `ODataHandlerImplTest.nonNumericODataMaxVersionIsBadRequestWithoutEcho`.
+  `ODataHandlerImplTest.nonNumericODataMaxVersionIsBadRequestWithoutEcho`,
+  `ODataHandlerImplTest.odataVersionOfOnlySeparatorsIsBadRequest` (both headers, `;` and `;;`).
 
 ### I3 — Important — header and `$format` values reflected into error bodies (fixed)
 
@@ -107,6 +113,20 @@ Summary: 0 Critical, 6 Important (all fixed), 9 Minor (2 fixed, 7 deferred).
 - Tests: `ODataHandlerImplTest.entityIdReferringToEntityIdIsBadRequest`,
   `ODataHandlerImplTest.entityIdNotNamingAnEntityIsBadRequest`.
 
+### I7 — Important — absolute `$id` stripped at the wrong offset, bare service root is a 500 (fixed)
+
+- Where: `uri/parser/Parser.java:198-206` — an absolute `$id` is accepted when it merely *contains* the
+  decoded service root, and then `substring(baseUri.length() + 1)` is taken from the start of the value.
+- What a client can do: `$entity?$id=<service root>` (exactly) cuts past the end of the value —
+  `StringIndexOutOfBoundsException`, 500 and an ERROR log line on demand. A value in which the service
+  root appears later (`http://other.example/x/<service root>/ESAllPrim(0)`) is cut at an offset unrelated
+  to where the root occurs, so the entity resolved is whatever happens to follow.
+- Fix: the service root followed by `/` must be a prefix of the value; anything else (the bare root,
+  another host, the root later in the value) is the existing `NOT_IMPLEMENTED_SYSTEM_QUERY_OPTION`
+  error, 400. A root that already ends in `/` is not doubled.
+- Test: `ODataHandlerImplTest.absoluteEntityIdMustBeBelowTheServiceRoot` (bare root and root-later
+  are 400; a proper absolute id below the root still reaches the processor).
+
 ### I6 — Important — the error format can come from another request (fixed)
 
 - Where: `ODataHandlerImpl.java:114, 222, 542` — the parsed `UriInfo` is kept in an instance field and
@@ -146,6 +166,15 @@ Summary: 0 Critical, 6 Important (all fixed), 9 Minor (2 fixed, 7 deferred).
   header is still passed as `null`, as before.
 - Test: `ODataHandlerImplTest.unparseableMediaContentTypeIsBadRequest`.
 
+### M3 — Minor — 500s logged twice on Quarkus (fixed)
+
+- Where: `server-adapter-quarkus` `LoggingErrorProcessor` logged every 500's cause at ERROR; since I1
+  the core does as well.
+- Fix: the adapter logs at DEBUG; its Javadoc no longer claims that an application `DefaultProcessor`
+  subclass brings back message-in-body 500s (the core masks unexpected-exception messages itself now).
+- Test: the existing `ODataErrorLogTest.maskedServerErrorIsLoggedWithItsCause` (Quarkus deployment
+  module) asserts exactly one ERROR record with the cause — now the core's.
+
 ### D1 — Minor — every `SerializerException` maps to 400 (deferred)
 
 - Where: `ODataExceptionHelper.java:119-123` and `:141-147`.
@@ -155,6 +184,8 @@ Summary: 0 Critical, 6 Important (all fixed), 9 Minor (2 fixed, 7 deferred).
 - Why deferred: upstream behaviour pinned by `ExceptionHelperTest.serializerExceptionMustLeadToBadRequest`
   and possibly relied on by fit tests; a per-key split needs its own review of which keys a client can
   provoke.
+- Note: because these are 4xx, I1's logging records them at DEBUG only, so a genuine server-side
+  serialization fault leaves no ERROR line until this mapping is split.
 
 ### D2 — Minor — unsupported request `Content-Type` is 406, a misconfigured content-type list is 406 (deferred)
 
@@ -208,10 +239,21 @@ Summary: 0 Critical, 6 Important (all fixed), 9 Minor (2 fixed, 7 deferred).
 - What a client can do: choose the representation of its own error response only; no effect on other
   requests after I6.
 
+### D8 — Minor — shared debug state on the handler (deferred)
+
+- Where: `ODataHandlerImpl` fields `uriInfo` and `lastThrownException`, written by every request and
+  exposed through `getUriInfo()` / `getLastThrownException()`.
+- What a client can do: nothing in the core request path after I6 (the error format no longer reads
+  them). A caller that feeds these getters into debug output on a shared handler (the Quarkus adapter
+  registers one handler for all requests) can show one request's URI or exception to another client
+  when debug output is enabled.
+- Why deferred: public API used by tests and adapters; debug output is opt-in. Removing or making them
+  per-request needs an API decision.
+
 ## Checked and found clean
 
 - Header echo, `OData-Version` / `OData-MaxVersion`: the error message names only the supported
-  version (`4.0`), never the header (beyond I2's 500 path, now fixed).
+  version (`4.0`), never the header (beyond I2's 500 paths, now fixed).
 - Header echo, `Prefer`: only the two constant values can be echoed (see I3).
 - Header echo, `If-Match` / `If-None-Match`: only checked for presence in `ODataDispatcher`; no value
   reaches a message.
@@ -245,6 +287,8 @@ Summary: 0 Critical, 6 Important (all fixed), 9 Minor (2 fixed, 7 deferred).
 - Exception mapping, `DeserializerException` / `BatchDeserializerException`: 400.
 - Exception mapping, `ODataApplicationException`: the application's status and message are kept, as
   intended.
+- `$entity` branch of the parser: only after I5 and I7 (it was not clean — recursion and wrong-offset
+  stripping); the remaining paths parse `$id` with a fresh, flagged parser.
 - `NullPointerException` / `ClassCastException` paths in `ODataDispatcher`: the casts on the previous
   segment (`$ref`, `$value`, `$count`) and on navigation types rely on `UriValidator` guarantees,
   which hold; `getUnboundFunctions().get(0)` relies on the parser having resolved an overload. A

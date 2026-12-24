@@ -32,12 +32,13 @@ import org.sitenetsoft.olinguito.server.api.processor.DefaultProcessor;
 import org.sitenetsoft.olinguito.server.api.processor.ErrorProcessor;
 
 /**
- * Error processor that keeps server faults out of response bodies and in the log.
+ * Error processor that keeps server faults out of response bodies.
  * <p>
- * For status 500 the cause (stack trace included) is logged at ERROR and the client gets a fixed OData
- * error body. Every other status (including 501 Not Implemented) is handled by the library's default
- * error processor. An application processor that extends {@code DefaultProcessor} is registered later
- * and wins, which brings back the core's message-in-body behaviour for 500s.
+ * For status 500 the client gets a fixed OData error body. The core handler already logs the cause of
+ * every 500 at ERROR, so this processor logs it again only at DEBUG. Every other status (including
+ * 501 Not Implemented) is handled by the library's default error processor. An application
+ * {@code ErrorProcessor} (for example one extending {@code DefaultProcessor}) registered later wins over
+ * this one; the core still masks the message of an unexpected exception in that case.
  */
 public class LoggingErrorProcessor implements ErrorProcessor {
 
@@ -59,9 +60,9 @@ public class LoggingErrorProcessor implements ErrorProcessor {
         }
         Exception cause = serverError.getException();
         if (cause != null) {
-            LOG.error("OData request failed with a server error", cause);
+            LOG.debug("OData request failed with a server error", cause);
         } else {
-            LOG.error("OData request failed with a server error (no exception attached)");
+            LOG.debug("OData request failed with a server error (no exception attached)");
         }
         response.setStatusCode(serverError.getStatusCode());
         response.setHeader(HttpHeader.CONTENT_TYPE, "application/json;charset=UTF-8");

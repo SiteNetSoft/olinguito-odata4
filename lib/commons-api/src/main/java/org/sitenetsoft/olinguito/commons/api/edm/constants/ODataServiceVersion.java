@@ -17,6 +17,8 @@
  * under the License.
  *
  * Copyright 2026 SiteNetSoft - OLINGO-1314: Don't echo raw header values in error messages (XSS)
+ * Copyright 2026 SiteNetSoft - a version value of only ';' separators yields an empty version, not an
+ * ArrayIndexOutOfBoundsException
  */
 package org.sitenetsoft.olinguito.commons.api.edm.constants;
 
@@ -113,7 +115,8 @@ public enum ODataServiceVersion {
   private static String extractDataServiceVersionString(final String rawDataServiceVersion) {
     if (rawDataServiceVersion != null) {
       final String[] pattern = rawDataServiceVersion.split(";");
-      return pattern[0];
+      // ";" or ";;" splits into no elements at all
+      return pattern.length == 0 ? "" : pattern[0];
     }
 
     return null;

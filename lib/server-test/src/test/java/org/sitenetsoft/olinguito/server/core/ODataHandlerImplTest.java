@@ -1391,7 +1391,7 @@ class ODataHandlerImplTest {
     assertEquals(400, response.getStatusCode());
     assertNotNull(response.getContent());
     String doc = new String(response.getContent().readAllBytes(), StandardCharsets.UTF_8);
-    assertTrue(doc.contains("OData version '4.0' is not supported."));
+    assertTrue(doc.contains("Only OData version '4.0' is supported."));
     assertFalse(doc.contains("3.0"));
   }
 
@@ -1409,7 +1409,7 @@ class ODataHandlerImplTest {
     assertEquals(400, response.getStatusCode());
     assertNotNull(response.getContent());
     String doc = new String(response.getContent().readAllBytes(), StandardCharsets.UTF_8);
-    assertTrue(doc.contains("OData version '4.0' is not supported."));
+    assertTrue(doc.contains("Only OData version '4.0' is supported."));
     assertFalse(doc.contains("5.0"));
   }
   
@@ -1427,7 +1427,7 @@ class ODataHandlerImplTest {
     assertEquals(400, response.getStatusCode());
     assertNotNull(response.getContent());
     String doc = new String(response.getContent().readAllBytes(), StandardCharsets.UTF_8);
-    assertTrue(doc.contains("OData version '4.0' is not supported."));
+    assertTrue(doc.contains("Only OData version '4.0' is supported."));
     assertFalse(doc.contains("3.0"));
   }
   
@@ -1473,7 +1473,7 @@ class ODataHandlerImplTest {
     assertEquals(400, response.getStatusCode());
     assertNotNull(response.getContent());
     String doc = new String(response.getContent().readAllBytes(), StandardCharsets.UTF_8);
-    assertTrue(doc.contains("OData version '4.0' is not supported."));
+    assertTrue(doc.contains("Only OData version '4.0' is supported."));
     assertFalse(doc.contains("3.0"));
   }
   
@@ -1492,7 +1492,7 @@ class ODataHandlerImplTest {
     assertEquals(400, response.getStatusCode());
     assertNotNull(response.getContent());
     String doc = new String(response.getContent().readAllBytes(), StandardCharsets.UTF_8);
-    assertTrue(doc.contains("OData version '4.0' is not supported."));
+    assertTrue(doc.contains("Only OData version '4.0' is supported."));
     assertFalse(doc.contains("5.0"));
   }
   
@@ -2204,6 +2204,36 @@ class ODataHandlerImplTest {
     response = dispatch(HttpMethod.GET, "$entity", "$id=", null, null, processor);
     assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), response.getStatusCode());
     verifyNoInteractions(processor);
+  }
+
+  @Test
+  void odataVersionOfOnlySeparatorsIsBadRequest() throws Exception {
+    for (final String header : new String[] { HttpHeader.ODATA_VERSION, HttpHeader.ODATA_MAX_VERSION }) {
+      for (final String value : new String[] { ";", ";;" }) {
+        final ODataResponse response = dispatchWithHeader(HttpMethod.GET, "ESAllPrim", null,
+            header, value, mock(EntityCollectionProcessor.class));
+        assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), response.getStatusCode(), header + ": " + value);
+      }
+    }
+  }
+
+  @Test
+  void absoluteEntityIdMustBeBelowTheServiceRoot() throws Exception {
+    final EntityProcessor processor = mock(EntityProcessor.class);
+    // the service root itself names no entity (used to cut past the end of the value: 500)
+    ODataResponse response = dispatch(HttpMethod.GET, "$entity", "$id=" + BASE_URI, null, null, processor);
+    assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), response.getStatusCode());
+
+    // the service root appearing later in the value is not a prefix (used to be cut at the wrong offset)
+    response = dispatch(HttpMethod.GET, "$entity", "$id=http://other.example/x/" + BASE_URI + "/ESAllPrim(0)",
+        null, null, processor);
+    assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), response.getStatusCode());
+    verifyNoInteractions(processor);
+
+    // a proper absolute id below the service root still resolves
+    dispatch(HttpMethod.GET, "$entity", "$id=" + BASE_URI + "/ESAllPrim(0)", null, null, processor);
+    verify(processor).readEntity(
+        any(ODataRequest.class), any(ODataResponse.class), any(UriInfo.class), any(ContentType.class));
   }
 
   @Test
