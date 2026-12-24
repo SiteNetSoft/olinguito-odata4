@@ -50,6 +50,7 @@
     <module>server-core-ext</module>
     <module>test-fixtures</module>
     <module>server-adapter-servlet</module>
+    <module>server-adapter-servlet-javax</module>
     <module>server-adapter-netty</module>
     <module>server-adapter-quarkus</module>
     <module>server-tecsvc</module>

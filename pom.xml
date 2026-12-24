@@ -123,6 +123,7 @@
     <jakarta.inject.version>2.0.1</jakarta.inject.version>
     <jakarta.ws.version>3.1.0</jakarta.ws.version>
     <jakarta.servlet.version>6.1.0</jakarta.servlet.version>
+    <javax.servlet.version>4.0.1</javax.servlet.version>
     <jakarta.annotation.version>2.1.1</jakarta.annotation.version>
     <jakarta.xml.version>4.0.0</jakarta.xml.version>
     <jakarta.xml.bind.version>4.0.0</jakarta.xml.bind.version>
@@ -132,6 +133,7 @@
 
     <tomcat.servlet.port>9080</tomcat.servlet.port>
     <tomcat.version>10.1.63</tomcat.version>
+    <tomcat9.version>9.0.125</tomcat9.version>
     <quarkus.version>3.39.5</quarkus.version>
 
     <!-- for osgi integration testing -->

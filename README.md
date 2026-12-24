@@ -23,6 +23,16 @@ A Java library for building and consuming OData V4.0 services. Olinguito is a co
 </dependency>
 ```
 
+### Server (Servlet, `javax.servlet` containers such as Tomcat 9)
+
+```xml
+<dependency>
+    <groupId>org.sitenetsoft.olinguito</groupId>
+    <artifactId>server-adapter-servlet-javax</artifactId>
+    <version>${olinguito.version}</version>
+</dependency>
+```
+
 ### Server (Quarkus)
 
 ```xml
