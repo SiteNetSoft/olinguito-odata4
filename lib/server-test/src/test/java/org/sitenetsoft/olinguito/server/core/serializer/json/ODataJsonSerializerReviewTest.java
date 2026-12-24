@@ -23,6 +23,7 @@ package org.sitenetsoft.olinguito.server.core.serializer.json;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -289,6 +290,43 @@ class ODataJsonSerializerReviewTest {
     final JsonNode backToA = tree.get("NavPropertyETAllPrimOne").get("NavPropertyETTwoPrimOne");
     assertEquals("ESTwoPrim(1)", backToA.get("@odata.id").textValue());
     assertFalse(backToA.has("PropertyString"));
+  }
+
+  @Test
+  void idlessEntitiesAreCycleCheckedByIdentityNotByTypeAndKey() throws Exception {
+    final EdmEntitySet edmEntitySet = entityContainer.getEntitySet("ESTwoPrim");
+    // A type-only context gives no id base and therefore no binding target below it: none of these
+    // entities has or gets an id, so the cycle check has nothing but the objects themselves.
+    final Entity a = twoPrim(1, "a");
+    final Entity b = allPrim(1);
+    final Entity c = twoPrim(1, "c");
+    final Link aToB = new Link();
+    aToB.setTitle("NavPropertyETAllPrimOne");
+    aToB.setInlineEntity(b);
+    a.getNavigationLinks().add(aToB);
+    final Link bToC = new Link();
+    bToC.setTitle("NavPropertyETTwoPrimOne");
+    bToC.setInlineEntity(c);
+    b.getNavigationLinks().add(bToC);
+    final Link cToB = new Link();
+    cToB.setTitle("NavPropertyETAllPrimOne");
+    cToB.setInlineEntity(b);
+    c.getNavigationLinks().add(cToB);
+    final ExpandOption expand = ExpandSelectMock.mockExpandOption(Collections.singletonList(
+        starWithMaxLevels()));
+    final JsonNode tree = parse(read(serializer.entity(metadata, edmEntitySet.getEntityType(), a,
+        EntitySerializerOptions.with().expand(expand)
+            .contextURL(ContextURL.with().type(edmEntitySet.getEntityType()).build()).build())
+        .getContent()));
+    // c has a's type and key but is a different entity: it is written in full, not cut as a cycle
+    final JsonNode grandchild = tree.get("NavPropertyETAllPrimOne").get("NavPropertyETTwoPrimOne");
+    assertEquals("c", grandchild.get("PropertyString").textValue());
+    // c -> b is a genuine cycle (the same object): cut, written as a reference
+    final JsonNode backToB = grandchild.get("NavPropertyETAllPrimOne");
+    assertTrue(backToB.get("@odata.id").isNull(), backToB.toString());
+    assertFalse(backToB.has("PropertyInt16"), backToB.toString());
+    assertNull(a.getId());
+    assertNull(c.getId());
   }
 
   private static org.sitenetsoft.olinguito.server.api.uri.queryoption.ExpandItem starWithMaxLevels() {

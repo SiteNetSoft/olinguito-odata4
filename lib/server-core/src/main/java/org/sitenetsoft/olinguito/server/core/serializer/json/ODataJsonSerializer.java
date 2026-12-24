@@ -54,6 +54,7 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -171,6 +172,13 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
    * ([OData-Protocol] 11.2.5.3). Set per serialization; a serializer instance serves one response.
    */
   private Set<String> computedPropertyNames = Collections.emptySet();
+  /**
+   * The entities without an id on the current expand path, by object identity: two distinct
+   * entities without ids can share type and key (recursive containment), so only the same object
+   * is a cycle. Entries are added and removed in try/finally around each nested write, so the set
+   * is empty again after every top-level call.
+   */
+  private final Set<Entity> idlessAncestors = Collections.newSetFromMap(new IdentityHashMap<>());
   private IConstants constants;
   private ODataJsonInstanceAnnotationSerializer instanceAnnotSerializer;
 
@@ -706,26 +714,6 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
     }
   }
 
-  /**
-   * The key the cycle detection of an expanded entity uses: its id, or - for an entity whose id cannot
-   * be resolved - its type and key predicate, so that a cyclic in-memory graph is still cut off.
-   */
-  private static String cycleKey(final Entity entity, final EdmEntityType entityType, final String entityId) {
-    if (entityId != null) {
-      return entityId;
-    }
-    if (entity == null || entityType == null || entityType.getKeyPredicateNames() == null
-        || entityType.getKeyPredicateNames().isEmpty()) {
-      return null;
-    }
-    try {
-      return entityType.getFullQualifiedName().getFullQualifiedNameAsString()
-          + '(' + new UriHelperImpl().buildKeyPredicate(entityType, entity) + ')';
-    } catch (final SerializerException e) {
-      return null;
-    }
-  }
-
   private boolean areKeyPredicateNamesSelected(SelectOption select, EdmEntityType type) {
     if (select == null || ExpandSelectHelper.isAll(select)) {
       return true;
@@ -746,14 +734,13 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
       throws IOException, SerializerException, IllegalArgumentException {
     boolean cycle = false;
     final String entityId = getEntityId(entity, entityType, name);
-    final String cycleKey = expand == null ? null : cycleKey(entity, entityType, entityId);
     if (expand != null) {
       if (ancestors == null) {
         ancestors = new HashSet<>();
       }
-      // Entities with neither an id nor a key (transient entities) cannot be told apart, so they
-      // are not checked for cycles.
-      cycle = cycleKey != null && !ancestors.add(cycleKey);
+      // An entity with an id is a cycle when its id is already on the path; one without an id
+      // only when the very same object is (a cyclic in-memory graph).
+      cycle = entityId != null ? !ancestors.add(entityId) : entity != null && !idlessAncestors.add(entity);
     }
     // An entity reference carries the id and nothing else ([OData-JSON] section 14).
     final boolean reference = cycle || onlyReference;
@@ -820,8 +807,12 @@ public class ODataJsonSerializer extends AbstractODataSerializer {
       }
       json.writeEndObject();
     } finally {
-      if (expand != null && !cycle && ancestors != null && cycleKey != null) {
-        ancestors.remove(cycleKey);
+      if (expand != null && !cycle) {
+        if (entityId != null) {
+          ancestors.remove(entityId);
+        } else if (entity != null) {
+          idlessAncestors.remove(entity);
+        }
       }
     }
   }

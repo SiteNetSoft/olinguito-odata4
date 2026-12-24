@@ -359,7 +359,7 @@ public class ODataXmlSerializer extends AbstractODataSerializer {
       // Unlike the buffered entity()/entityCollection() paths, a streamed collection's response
       // status and content type are committed by the processor before any entity is written - once
       // that happens, a mid-stream SerializerException can no longer turn into a clean error
-      // response (ODataWritableContent$StreamContent#write swallows it when no
+      // response (ODataWritableContent$StreamContent#write only logs it at ERROR when no
       // ODataContentWriteErrorCallback is registered, which TechnicalEntityProcessor does not
       // register). The Edm.Stream refusal therefore has to run as a static, data-free EDM check
       // here, before ODataWritableContent.with(...) hands back a result the processor will commit

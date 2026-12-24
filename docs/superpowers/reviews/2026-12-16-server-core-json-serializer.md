@@ -17,7 +17,7 @@ reference for how next links are built).
 
 Line numbers refer to the code before the fixes (commit `526682c89`).
 
-Summary: 0 Critical, 7 Important (all fixed), 6 Minor (fixed), 5 deferred, 7 notes.
+Summary: 0 Critical, 7 Important (all fixed), 6 Minor (fixed), 10 deferred, 7 notes.
 
 The method: `ODataJsonSerializerReviewTest` (server-test, next to the existing serializer suites) was
 written first and run against the unchanged code; 17 of its 18 cases failed, each for the reason in
@@ -80,10 +80,15 @@ added for the EdmAssisted half of M1 and checked RED against the old class
   cannot be resolved (containment, a derived-type binding path, a parent that is a complex property);
   an entity without id and without resolvable target stays without id (`@odata.id: null` at
   metadata=full, as for any transient entity, [OData-JSON] section 4.5.8). A type-name context gives
-  no id base. Cycle detection uses the id, or - for an entity whose id cannot be resolved - its type
-  and key predicate, so a cyclic in-memory graph is still cut off.
+  no id base. Cycle detection uses the id; an entity without an id is checked by object identity, so a
+  cyclic in-memory graph is still cut off while two distinct id-less entities with the same type and
+  key (recursive containment, `Folder(1)/Sub(1)/Sub(1)`) are both written. (The first version of this
+  fix keyed id-less entities on type and key predicate; the review round showed that this drops the
+  grandchild in the containment case and replaced it with identity.)
 - Tests: `ODataJsonSerializerReviewTest.expandedEntityWithoutIdIsNotMistakenForItsParent`,
-  `entityTypedContextDoesNotProduceTypeNameIds`, guard `cyclicExpandOfEntitiesWithoutIdsIsStillDetected`.
+  `entityTypedContextDoesNotProduceTypeNameIds`, `idlessEntitiesAreCycleCheckedByIdentityNotByTypeAndKey`
+  (no ids, no binding: a same-type same-key grandchild is written, a genuine self-cycle is cut), guard
+  `cyclicExpandOfEntitiesWithoutIdsIsStillDetected` (entities given ids through bindings).
 
 ### I4 — metadata=full wrote `"@odata.type":"#null"`
 
@@ -228,6 +233,23 @@ added for the EdmAssisted half of M1 and checked RED against the old class
 - D5 — 4.01 spelling of the format parameters (`metadata=`, `streaming=` without the `odata.` prefix)
   is not recognised by `ContentTypeHelper`/content negotiation; a 4.01 client asking for
   `metadata=none` gets minimal metadata. Content negotiation, not the serializer.
+
+- D6 — Contained entities expanded at metadata=full now get `@odata.id: null` (a containment
+  navigation property has no binding target, I3). Their correct id is `Parent(key)/Nav(key)`, built
+  from the parent's id ([OData-JSON] section 4.5.8, [OData-URL] section 4.3.2); before I3 they got a
+  wrong `ParentSet(key)` id. Changelog note: such entities lose their (wrong) id until this is built.
+- D7 — `name` in `writeNavigationProperties`/`writeExpandedNavigationProperty` doubles as the id base
+  and as `resourceName` for `ExpandSelectHelper.getExpandItemBasedOnType` (below a complex property
+  it is the complex property's name). It should be split into two parameters; that changes protected
+  signatures, so it is left for a later API pass.
+- D8 — The XML serializer's `*Streamed` methods still detect a missing context URL only inside
+  `write` (I6 fixed the JSON ones).
+- D9 — I2 (type definitions written as their underlying type) is fixed only in
+  `ODataJsonSerializer.writePrimitiveValue`; the instance-annotation, delta and EdmAssisted writers
+  still compare by identity. Their type-definition values are rarer (annotations and EdmAssisted take
+  primitive type names; delta properties do go through the EDM).
+- D10 — `relatedBindingTargetName` looks the parent up in the default entity container only; a
+  binding target in another container (a qualified target path) resolves to no id base.
 
 ## Notes (checked, no change)
 
