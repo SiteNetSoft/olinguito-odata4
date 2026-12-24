@@ -20,6 +20,7 @@
  * Copyright 2026 SiteNetSoft - Tier 5 Wave 1 Task 7: configurable $query POST retrieve requests
  * (OData 4.01 URL Conventions section 4.17)
  * Copyright 2026 SiteNetSoft - Tier 6 Wave 1: metadata document format setting
+ * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): media format no longer aliases the value format
  */
 package org.sitenetsoft.olinguito.client.core;
 
@@ -45,7 +46,7 @@ public class ConfigurationImpl implements Configuration {
 
   private static final String DEFAULT_BATCH_ACCEPT_FORMAT = "batchAcceptFormat";
 
-  private static final String DEFAULT_MEDIA_FORMAT = "valueFormat";
+  private static final String DEFAULT_MEDIA_FORMAT = "mediaFormat";
 
   private static final String METADATA_FORMAT = "metadataFormat";
 
@@ -150,7 +151,7 @@ public class ConfigurationImpl implements Configuration {
 
   @Override
   public ContentType getDefaultMediaFormat() {
-    return (ContentType) getProperty(DEFAULT_VALUE_FORMAT, ContentType.APPLICATION_OCTET_STREAM);
+    return (ContentType) getProperty(DEFAULT_MEDIA_FORMAT, ContentType.APPLICATION_OCTET_STREAM);
   }
 
   @Override

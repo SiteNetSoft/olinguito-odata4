@@ -18,6 +18,7 @@
  *
  * Copyright 2026 SiteNetSoft - OkHttp NTLM Auth client factory
  * Copyright 2026 SiteNetSoft - Use Locale.ROOT for case conversion
+ * Copyright 2026 SiteNetSoft - Deprecated; no longer installs a JVM-wide java.net.Authenticator
  */
 package org.sitenetsoft.olinguito.client.adapter.okhttp;
 
@@ -27,26 +28,37 @@ import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.Route;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 /**
- * {@link OkHttpClientFactory} that adds NTLM Authentication via OkHttp's {@link Authenticator}.
+ * {@link OkHttpClientFactory} for servers asking for NTLM authentication.
  * <p>
- * Uses the JDK's built-in NTLM support through {@link java.net.Authenticator}.
- * The JDK authenticator is set for the scope of the client builder; it handles the
- * NTLM challenge-response handshake transparently.
+ * OkHttp has no NTLM engine, and this factory never authenticated: it installed the credentials
+ * as the JVM-wide {@link java.net.Authenticator} (which OkHttp does not consult, but which hands
+ * the user name and password to any host that challenges any JDK HTTP client in the same JVM,
+ * including with Basic authentication) and then retried the request unchanged. It now answers
+ * an NTLM challenge with no credentials, so the caller receives the {@code 401}.
+ *
+ * @deprecated NTLM is not supported by the OkHttp adapter; use the Apache adapter's
+ *             {@code NTLMAuthHttpClientFactory}.
  */
+@Deprecated(since = "5.0.1")
 public class OkHttpNTLMAuthClientFactory extends OkHttpClientFactory {
 
-  private final String username;
-  private final String password;
-  private final String workstation;
-  private final String domain;
+  private static final Logger LOG = LoggerFactory.getLogger(OkHttpNTLMAuthClientFactory.class);
 
+  /**
+   * Kept for source compatibility; the credentials are not used.
+   *
+   * @param username    ignored
+   * @param password    ignored
+   * @param workstation ignored
+   * @param domain      ignored
+   */
   public OkHttpNTLMAuthClientFactory(final String username, final String password,
       final String workstation, final String domain) {
-    this.username = username;
-    this.password = password;
-    this.workstation = workstation;
-    this.domain = domain;
+    super();
   }
 
   @Override
@@ -56,35 +68,14 @@ public class OkHttpNTLMAuthClientFactory extends OkHttpClientFactory {
   }
 
   /**
-   * OkHttp {@link Authenticator} that responds to NTLM (and Negotiate) challenges
-   * using the configured credentials via the JDK's built-in NTLM engine.
+   * Declines every challenge: OkHttp cannot perform the NTLM handshake.
    */
-  private class NTLMAuthenticator implements Authenticator {
+  private static final class NTLMAuthenticator implements Authenticator {
 
     @Override
     public Request authenticate(final Route route, final Response response) {
-      if (response.request().header("Authorization") != null) {
-        // Already attempted auth -- give up to avoid infinite loop
-        return null;
-      }
-
-      for (String challenge : response.challenges().stream()
-          .map(c -> c.scheme().toUpperCase(java.util.Locale.ROOT))
-          .toList()) {
-        if ("NTLM".equals(challenge) || "NEGOTIATE".equals(challenge)) {
-          java.net.Authenticator.setDefault(new java.net.Authenticator() {
-            @Override
-            protected java.net.PasswordAuthentication getPasswordAuthentication() {
-              final String user = domain != null && !domain.isEmpty()
-                  ? domain + "\\" + username : username;
-              return new java.net.PasswordAuthentication(
-                  user, password.toCharArray());
-            }
-          });
-          return response.request();
-        }
-      }
-
+      LOG.warn("NTLM authentication is not supported by the OkHttp adapter; returning HTTP {} for {}",
+          response.code(), response.request().url().host());
       return null;
     }
   }

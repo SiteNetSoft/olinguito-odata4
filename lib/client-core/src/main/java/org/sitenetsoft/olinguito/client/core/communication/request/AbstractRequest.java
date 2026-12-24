@@ -16,6 +16,7 @@
  * Copyright 2026 SiteNetSoft - Code quality improvements
  * Copyright 2026 SiteNetSoft - Replaced Apache HTTP types with OData abstractions
  * Copyright 2026 SiteNetSoft - Modernized instanceof to pattern matching
+ * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): service-root check stops at a segment boundary
  */
 package org.sitenetsoft.olinguito.client.core.communication.request;
 
@@ -40,13 +41,29 @@ public abstract class AbstractRequest {
   protected void checkRequest(final ODataClient odataClient, final ODataHttpRequest request) {
     // If using an Edm enabled client, checks that the cached service root matches the request URI
     if (odataClient instanceof EdmEnabledODataClient edmClient
-            && !request.getURI().toASCIIString().startsWith(edmClient.getServiceRoot())) {
+            && !isUnderServiceRoot(request.getURI().toASCIIString(), edmClient.getServiceRoot())) {
 
       throw new IllegalArgumentException(
               "The current request URI %s does not match the configured service root %s".formatted(
                       request.getURI().toASCIIString(),
                       edmClient.getServiceRoot()));
     }
+  }
+
+  /**
+   * Whether the request URI is the service root or below it. A plain prefix test is not enough:
+   * root {@code https://svc.example.com} is a prefix of {@code https://svc.example.com.other.net/x}
+   * (another host) and root {@code https://h/odata} of {@code https://h/odata-admin/x}.
+   */
+  static boolean isUnderServiceRoot(final String requestUri, final String serviceRoot) {
+    if (serviceRoot == null || !requestUri.startsWith(serviceRoot)) {
+      return false;
+    }
+    if (requestUri.length() == serviceRoot.length() || serviceRoot.endsWith("/")) {
+      return true;
+    }
+    final char next = requestUri.charAt(serviceRoot.length());
+    return next == '/' || next == '?' || next == '#';
   }
 
   protected void checkResponse(

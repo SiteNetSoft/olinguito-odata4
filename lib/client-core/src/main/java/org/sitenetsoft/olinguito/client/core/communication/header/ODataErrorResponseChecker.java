@@ -19,6 +19,7 @@
  * Copyright 2026 SiteNetSoft - Fixed deprecated API usages
  * Copyright 2026 SiteNetSoft - Replaced Apache StatusLine with statusCode/reasonPhrase
  * Copyright 2026 SiteNetSoft - OLINGO-1542: Preserve ODataError in
+ * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): bounded error body read
  * server error responses
  */
 package org.sitenetsoft.olinguito.client.core.communication.header;
@@ -43,6 +44,20 @@ public final class ODataErrorResponseChecker {
 
   protected static final Logger LOG = LoggerFactory.getLogger(ODataErrorResponseChecker.class);
 
+  /**
+   * Largest error response body read into memory (1 MiB). A longer body is not parsed: the
+   * exception carries the status, the reason phrase and the first {@value} bytes.
+   */
+  public static final int MAX_ERROR_BODY_BYTES = 1024 * 1024;
+
+  /**
+   * Reads at most {@link #MAX_ERROR_BODY_BYTES} + 1 bytes, so that callers can tell a body that
+   * was cut off; the rest of the stream is left unread and released when the response is closed.
+   */
+  private static byte[] readBounded(final InputStream entity) throws IOException {
+    return entity.readNBytes(MAX_ERROR_BODY_BYTES + 1);
+  }
+
   private static ODataError getGenericError(final int code, final String errorMsg) {
     final ODataError error = new ODataError();
     error.setCode(String.valueOf(code));
@@ -64,16 +79,21 @@ public final class ODataErrorResponseChecker {
       ODataError error = new ODataError();
       if (!contentType.isCompatible(ContentType.TEXT_PLAIN)) {
         try {
-          byte[] bytes = entity.readAllBytes();
-          entityForException = new ByteArrayInputStream(bytes);
-          error = odataClient.getReader().readError(new ByteArrayInputStream(bytes), contentType);
+          final byte[] bytes = readBounded(entity);
+          entityForException = new ByteArrayInputStream(bytes, 0, Math.min(bytes.length, MAX_ERROR_BODY_BYTES));
+          if (bytes.length > MAX_ERROR_BODY_BYTES) {
+            // Not parsed: a hostile or broken server must not make the client buffer without end
+            error = getGenericError(statusCode, reasonPhrase);
+          } else {
+            error = odataClient.getReader().readError(new ByteArrayInputStream(bytes), contentType);
+          }
           if (error != null) {
             Map<String, String> innerError = error.getInnerError();
             if (innerError != null) {
-              if (innerError.get("internalexception") != null) {
-                error.setMessage(error.getMessage() + innerError.get("internalexception"));
-              } else {
-                error.setMessage(error.getMessage() + innerError.get("message"));
+              final String detail = innerError.get("internalexception") != null
+                  ? innerError.get("internalexception") : innerError.get("message");
+              if (detail != null) {
+                error.setMessage(error.getMessage() + detail);
               }
             }
           }
@@ -85,7 +105,9 @@ public final class ODataErrorResponseChecker {
         error.setCode(String.valueOf(statusCode));
         error.setTarget(reasonPhrase);
         try {
-          error.setMessage(new String(entity.readAllBytes(), StandardCharsets.UTF_8));
+          final byte[] bytes = readBounded(entity);
+          error.setMessage(new String(bytes, 0, Math.min(bytes.length, MAX_ERROR_BODY_BYTES),
+              StandardCharsets.UTF_8));
         } catch (IOException e) {
           LOG.warn("Error deserializing error response", e);
           error = getGenericError(statusCode, reasonPhrase);

@@ -12,6 +12,8 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ *
+ * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): configured service root; other-origin test
  */
 package org.sitenetsoft.olinguito.client.adapter.quarkus.deployment;
 
@@ -92,16 +94,24 @@ class ODataClientBearerTest {
         }
     }
 
+    /**
+     * The configured service root: the bearer token goes only to its origin. (The static
+     * {@code SERVICE_ROOT} of this class loader may point at the second stub.)
+     */
+    private static String configuredServiceRoot() {
+        return ConfigProvider.getConfig().getValue("quarkus.odata-client.service-root", String.class);
+    }
+
     @Test
     void bearerTokenIsSentOnEveryRequest() {
         ODataRetrieveResponse<ClientServiceDocument> response = client.getRetrieveRequestFactory()
-                .getServiceDocumentRequest(SERVICE_ROOT).execute();
+                .getServiceDocumentRequest(configuredServiceRoot()).execute();
 
         assertEquals(200, response.getStatusCode());
         assertEquals(List.of("Bearer tok-123"), List.copyOf(response.getHeader(SEEN_AUTHORIZATION)));
 
         int callsBefore = authenticator.calls();
-        client.getRetrieveRequestFactory().getServiceDocumentRequest(SERVICE_ROOT).execute();
+        client.getRetrieveRequestFactory().getServiceDocumentRequest(configuredServiceRoot()).execute();
         assertEquals(callsBefore + 1, authenticator.calls(),
                 "the authenticator is asked for a token on every request, nothing is cached");
     }
@@ -109,11 +119,29 @@ class ODataClientBearerTest {
     @Test
     void userHttpClientFactoryIsKeptUnderTheBearerDecorator() {
         ODataRetrieveResponse<ClientServiceDocument> response = client.getRetrieveRequestFactory()
-                .getServiceDocumentRequest(SERVICE_ROOT).execute();
+                .getServiceDocumentRequest(configuredServiceRoot()).execute();
 
         assertEquals(List.of("yes"), List.copyOf(response.getHeader(SEEN_USER_FACTORY)),
                 "the user-supplied HttpClientFactory still builds the HTTP client");
         assertEquals(List.of("Bearer tok-123"), List.copyOf(response.getHeader(SEEN_AUTHORIZATION)));
+    }
+
+    @Test
+    void bearerTokenIsNotSentToAnotherOrigin() throws IOException {
+        // Another stub, on another port: another origin than the configured service root
+        HttpServer other = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        other.createContext("/", ODataClientBearerTest::serviceDocument);
+        other.start();
+        try {
+            ODataRetrieveResponse<ClientServiceDocument> response = client.getRetrieveRequestFactory()
+                    .getServiceDocumentRequest("http://127.0.0.1:" + other.getAddress().getPort() + "/odata")
+                    .execute();
+
+            assertEquals(List.of("<none>"), List.copyOf(response.getHeader(SEEN_AUTHORIZATION)),
+                    "the token belongs to the configured service root's origin");
+        } finally {
+            other.stop(0);
+        }
     }
 
     @Test

@@ -20,6 +20,7 @@
  * Copyright 2026 SiteNetSoft - Removed HttpComponents dependency; pure Java URI construction
  * Copyright 2026 SiteNetSoft - Modernized instanceof to pattern matching
  * Copyright 2026 SiteNetSoft - Double embedded single quotes in string literals (OData escaping)
+ * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): unwrap every factory layer looking for basic auth
  */
 package org.sitenetsoft.olinguito.client.core.uri;
 
@@ -261,15 +262,23 @@ public final class URIUtils {
     return value;
   }
 
+  /** How many {@link WrappingHttpClientFactory} layers are unwrapped looking for basic auth. */
+  private static final int MAX_FACTORY_WRAPPING_DEPTH = 32;
+
   public static boolean shouldUseRepeatableHttpBodyEntry(final ODataClient client) {
     // returns true for authentication request in case of http401 which needs retry so requires being repeatable.
+    // Unwrap every decorator layer (for example a bearer decorator over a proxy over basic auth).
+    // The depth guard stops a factory that wraps itself from looping forever.
     HttpClientFactory httpclientFactory = client.getConfiguration().getHttpClientFactory();
-    if (httpclientFactory instanceof BasicAuthHttpClientFactory) {
-      return true;
-    } else if (httpclientFactory instanceof WrappingHttpClientFactory tmp) {
-        return tmp.getWrappedHttpClientFactory() instanceof BasicAuthHttpClientFactory;
+    for (int depth = 0; httpclientFactory != null && depth < MAX_FACTORY_WRAPPING_DEPTH; depth++) {
+      if (httpclientFactory instanceof BasicAuthHttpClientFactory) {
+        return true;
+      }
+      if (!(httpclientFactory instanceof WrappingHttpClientFactory wrapping)) {
+        return false;
+      }
+      httpclientFactory = wrapping.getWrappedHttpClientFactory();
     }
-
     return false;
   }
 

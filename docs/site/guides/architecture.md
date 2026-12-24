@@ -250,7 +250,7 @@ Alternative HTTP transport backed by OkHttp 5.x:
     - Certificate pinning, event listener metrics
     - Async execution via `CompletableFuture`
 - `OkHttpBasicAuthClientFactory` - HTTP basic auth via interceptor
-- `OkHttpNTLMAuthClientFactory` - NTLM auth via authenticator
+- `OkHttpNTLMAuthClientFactory` - deprecated: OkHttp has no NTLM engine, so NTLM challenges get no credentials; use the Apache adapter for NTLM
 
 ### Client Quarkus Adapter (`client-adapter-quarkus`)
 

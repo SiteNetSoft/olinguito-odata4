@@ -14,6 +14,7 @@
  * limitations under the License.
  *
  * Copyright 2026 SiteNetSoft - Named/multi-client support for Quarkus OData client extension
+ * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): bearer origin binding tests
  */
 package org.sitenetsoft.olinguito.client.adapter.quarkus.runtime;
 
@@ -267,6 +268,54 @@ class ODataClientRecorderTest {
                 .validateClient("billing"));
     }
 
+    @Test
+    void bearerTokenGoesOnlyToTheServiceRootOrigin() {
+        HttpClientFactory factory = ODataClientRecorder.withAuthenticator(
+                new RecordingFactory(), "<default>", name -> Optional.of("tok-123"),
+                URI.create("https://svc.example.com/odata"));
+
+        assertEquals("Bearer tok-123", authorizationSentTo(factory, "https://svc.example.com/odata/People"));
+        assertEquals("Bearer tok-123", authorizationSentTo(factory, "https://SVC.example.com:443/odata/$batch"));
+        assertEquals(null, authorizationSentTo(factory, "https://other.example.net/odata/People"));
+        assertEquals(null, authorizationSentTo(factory, "https://svc.example.com.other.test/odata"));
+        assertEquals(null, authorizationSentTo(factory, "http://svc.example.com/odata/People"), "scheme");
+        assertEquals(null, authorizationSentTo(factory, "https://svc.example.com:8443/odata"), "port");
+    }
+
+    @Test
+    void configuredServiceRootBindsTheBearerToken() {
+        HttpClientFactory factory = ODataClientRecorder.buildHttpClientFactory(
+                "billing", new DefaultHttpClientFactory(), new RecordingFactory(), name -> Optional.of("tok"),
+                clientConfig(Optional.of("https://billing.example.com/odata"), false, Optional.empty()));
+
+        assertEquals("Bearer tok", authorizationSentTo(factory, "https://billing.example.com/odata/Invoices"));
+        assertEquals(null, authorizationSentTo(factory, "https://elsewhere.example.com/odata/Invoices"));
+    }
+
+    @Test
+    void withoutServiceRootTheBearerTokenGoesToEveryRequest() {
+        HttpClientFactory factory = ODataClientRecorder.buildHttpClientFactory(
+                "<default>", new DefaultHttpClientFactory(), new RecordingFactory(), name -> Optional.of("tok"),
+                clientConfig(Optional.empty(), false, Optional.empty()));
+
+        assertEquals("Bearer tok", authorizationSentTo(factory, "https://any.example.com/odata"));
+    }
+
+    @Test
+    void relativeServiceRootFailsWithThePropertyName() {
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> ODataClientRecorder.buildHttpClientFactory(
+                        "billing", new DefaultHttpClientFactory(), null, name -> Optional.of("tok"),
+                        clientConfig(Optional.of("/odata"), false, Optional.empty())));
+        assertTrue(e.getMessage().contains("quarkus.odata-client.billing.service-root"), e.getMessage());
+    }
+
+    private static String authorizationSentTo(HttpClientFactory factory, String uri) {
+        FakeRequest request = new FakeRequest(URI.create(uri));
+        factory.create(HttpMethod.GET, request.getURI()).execute(request);
+        return request.headers.get("Authorization");
+    }
+
     /** A factory recording the client it creates and the clients it is asked to close. */
     private static final class RecordingFactory implements HttpClientFactory {
         final RecordingClient client = new RecordingClient();
@@ -302,10 +351,19 @@ class ODataClientRecorderTest {
     /** A request keeping its headers in a map. */
     private static final class FakeRequest implements ODataHttpRequest {
         final Map<String, String> headers = new LinkedHashMap<>();
+        private final URI uri;
+
+        FakeRequest() {
+            this(SERVICE);
+        }
+
+        FakeRequest(URI uri) {
+            this.uri = uri;
+        }
 
         @Override
         public URI getURI() {
-            return SERVICE;
+            return uri;
         }
 
         @Override

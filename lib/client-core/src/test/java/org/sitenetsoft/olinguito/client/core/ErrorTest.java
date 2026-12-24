@@ -19,6 +19,7 @@
  * Copyright 2026 SiteNetSoft - Replaced Apache HTTP types with OData abstractions
  * Copyright 2026 SiteNetSoft - Reduced test method visibility
  * Copyright 2026 SiteNetSoft - OLINGO-1542: Updated test for
+ * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): bounded and hostile error body tests
  * ODataServerErrorException with ODataError
  */
 package org.sitenetsoft.olinguito.client.core;
@@ -159,5 +160,85 @@ class ErrorTest extends AbstractTest {
     assertEquals("403", error.getCode());
     assertEquals("Forbidden", error.getTarget());
     assertNull(exp.getHeaderInfo());
+  }
+
+  /** Counts the bytes handed out; serves {@code size} bytes of a JSON error that never closes. */
+  private static final class CountingStream extends InputStream {
+    private final long size;
+    long served;
+
+    CountingStream(final long size) {
+      this.size = size;
+    }
+
+    @Override
+    public int read() {
+      if (served >= size) {
+        return -1;
+      }
+      served++;
+      return served == 1 ? '[' : ' ';
+    }
+
+    @Override
+    public int read(final byte[] b, final int off, final int len) {
+      if (served >= size) {
+        return -1;
+      }
+      final int n = (int) Math.min(len, size - served);
+      for (int i = 0; i < n; i++) {
+        b[off + i] = (byte) read();
+      }
+      return n;
+    }
+  }
+
+  @Test
+  void oversizedErrorBodyIsNotReadToTheEnd() {
+    final CountingStream body = new CountingStream(64L * 1024 * 1024);
+
+    final ODataRuntimeException exp = ODataErrorResponseChecker.checkResponse(
+        client, 500, "Internal Server Error", body, ContentType.JSON);
+
+    assertTrue(body.served <= ODataErrorResponseChecker.MAX_ERROR_BODY_BYTES + 1L,
+        "read " + body.served + " bytes of an error body");
+    final ODataError error = ((ODataServerErrorException) exp).getODataError();
+    assertEquals("500", error.getCode());
+    assertEquals("Internal Server Error", error.getMessage());
+  }
+
+  @Test
+  void oversizedTextErrorBodyIsCut() {
+    final CountingStream body = new CountingStream(64L * 1024 * 1024);
+
+    final ODataClientErrorException exp = (ODataClientErrorException) ODataErrorResponseChecker.checkResponse(
+        client, 400, "Bad Request", body, ContentType.TEXT_PLAIN);
+
+    assertTrue(body.served <= ODataErrorResponseChecker.MAX_ERROR_BODY_BYTES + 1L);
+    assertEquals(ODataErrorResponseChecker.MAX_ERROR_BODY_BYTES, exp.getODataError().getMessage().length());
+  }
+
+  @Test
+  void innerErrorWithoutMessageDoesNotAppendNull() {
+    final InputStream entity = new ByteArrayInputStream(
+        "{\"error\":{\"code\":\"500\",\"message\":\"Boom\",\"innererror\":{\"type\":\"X\"}}}"
+            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+    final ODataServerErrorException exp = (ODataServerErrorException) ODataErrorResponseChecker.checkResponse(
+        client, 500, "Internal Server Error", entity, ContentType.JSON);
+
+    assertEquals("Boom", exp.getODataError().getMessage());
+  }
+
+  @Test
+  void deeplyNestedErrorBodyFailsCleanly() {
+    final String deep = "{\"error\":{\"code\":\"1\",\"message\":\"m\",\"innererror\":"
+        + "[".repeat(100_000) + "]".repeat(100_000) + "}}";
+    final InputStream entity = new ByteArrayInputStream(deep.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+    final ODataServerErrorException exp = (ODataServerErrorException) ODataErrorResponseChecker.checkResponse(
+        client, 500, "Internal Server Error", entity, ContentType.JSON);
+
+    assertEquals("500", exp.getODataError().getCode(), "falls back to the generic error");
   }
 }

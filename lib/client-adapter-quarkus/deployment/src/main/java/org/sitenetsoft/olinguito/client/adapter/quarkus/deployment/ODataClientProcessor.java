@@ -14,6 +14,7 @@
  * limitations under the License.
  *
  * Copyright 2026 SiteNetSoft - Named/multi-client support for Quarkus OData client extension
+ * Copyright 2026 SiteNetSoft - Client validation runs after run-time-init synthetic beans
  */
 package org.sitenetsoft.olinguito.client.adapter.quarkus.deployment;
 
@@ -26,9 +27,11 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Default;
 
 import io.quarkus.arc.deployment.SyntheticBeanBuildItem;
+import io.quarkus.arc.deployment.SyntheticBeansRuntimeInitBuildItem;
 import io.quarkus.arc.deployment.UnremovableBeanBuildItem;
 import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
+import io.quarkus.deployment.annotations.Consume;
 import io.quarkus.deployment.annotations.ExecutionTime;
 import io.quarkus.deployment.annotations.Record;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
@@ -128,10 +131,10 @@ public class ODataClientProcessor {
     }
 
     /**
-     * Creates synthetic CDI beans for each configured OData client. The HTTP set-up of every
-     * enabled client is validated eagerly at run-time init; the beans themselves are created
+     * Creates synthetic CDI beans for each configured OData client. The beans are created
      * lazily from the run-time configuration, and injecting the {@code EdmEnabledODataClient}
-     * requires the client's run-time {@code service-root}.
+     * requires the client's run-time {@code service-root}; {@link #validateClients} checks the
+     * HTTP set-up at start.
      */
     @BuildStep
     @Record(ExecutionTime.RUNTIME_INIT)
@@ -145,9 +148,6 @@ public class ODataClientProcessor {
             if (!entry.getValue().enabled()) {
                 continue;
             }
-
-            // Fail at start, not on first use of the lazily created beans
-            recorder.validateClient(clientName);
 
             boolean isDefault = ODataClientNames.isDefault(clientName);
 
@@ -182,6 +182,24 @@ public class ODataClientProcessor {
                     .addValue("value", clientName).done();
 
             syntheticBeans.produce(edmConfigurator.done());
+        }
+    }
+
+    /**
+     * Validates the HTTP set-up of every enabled client at start, so misconfiguration fails the
+     * application instead of the first use of a lazily created client bean. It consumes
+     * {@link SyntheticBeansRuntimeInitBuildItem}, so it runs once every extension's run-time-init
+     * synthetic bean is ready: an {@code ODataClientAuthenticator} may inject, for example, an
+     * OIDC client produced that way.
+     */
+    @BuildStep
+    @Record(ExecutionTime.RUNTIME_INIT)
+    @Consume(SyntheticBeansRuntimeInitBuildItem.class)
+    void validateClients(ODataClientBuildItem buildItem, ODataClientRecorder recorder) {
+        for (var entry : buildItem.getClients().entrySet()) {
+            if (entry.getValue().enabled()) {
+                recorder.validateClient(entry.getKey());
+            }
         }
     }
 
@@ -253,6 +271,7 @@ public class ODataClientProcessor {
     @BuildStep
     void registerResources(BuildProducer<NativeImageResourceBuildItem> resources) {
         // client.properties is loaded by AbstractHttpClientFactory's static initializer
-        resources.produce(new NativeImageResourceBuildItem("client.properties"));
+        resources.produce(new NativeImageResourceBuildItem(
+                "org/sitenetsoft/olinguito/client/core/http/client.properties"));
     }
 }

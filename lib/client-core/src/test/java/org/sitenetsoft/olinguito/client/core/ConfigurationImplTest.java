@@ -18,6 +18,7 @@
  *
  * Copyright 2026 SiteNetSoft - Port OLINGO-1587: configurable response timeout
  * Copyright 2026 SiteNetSoft - Tier 6 Wave 1 Task 9: metadata format setting
+ * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): media/value format independence test
  */
 package org.sitenetsoft.olinguito.client.core;
 
@@ -60,5 +61,20 @@ class ConfigurationImplTest {
     final ConfigurationImpl configuration = new ConfigurationImpl();
     configuration.setMetadataFormat(ContentType.APPLICATION_JSON);
     assertEquals(ContentType.APPLICATION_JSON, configuration.getMetadataFormat());
+  }
+
+  @Test
+  void mediaFormatAndValueFormatAreIndependent() {
+    final ConfigurationImpl configuration = new ConfigurationImpl();
+    assertEquals(ContentType.APPLICATION_OCTET_STREAM, configuration.getDefaultMediaFormat());
+
+    configuration.setDefaultValueFormat(ContentType.TEXT_PLAIN);
+    assertEquals(ContentType.APPLICATION_OCTET_STREAM, configuration.getDefaultMediaFormat(),
+        "setting the value format must not change the media format");
+
+    configuration.setDefaultMediaFormat(ContentType.APPLICATION_JSON);
+    assertEquals(ContentType.APPLICATION_JSON, configuration.getDefaultMediaFormat());
+    assertEquals(ContentType.TEXT_PLAIN, configuration.getDefaultValueFormat(),
+        "setting the media format must not change the value format");
   }
 }

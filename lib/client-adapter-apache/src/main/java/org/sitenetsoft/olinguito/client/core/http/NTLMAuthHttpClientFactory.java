@@ -19,15 +19,17 @@
  * Copyright 2026 SiteNetSoft - Migrate from deprecated DefaultHttpClient to HttpClientBuilder
  * Copyright 2026 SiteNetSoft - Upgraded Apache HttpComponents 4.x to 5.x
  * Copyright 2026 SiteNetSoft - Suppressed deprecated NTCredentials warning (no HC 5.x replacement)
+ * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): NTLM credentials scoped to the request origin
  */
 package org.sitenetsoft.olinguito.client.core.http;
 
 import java.net.URI;
 
 import org.apache.hc.client5.http.auth.AuthScope;
+import org.apache.hc.client5.http.auth.CredentialsProvider;
 import org.apache.hc.client5.http.auth.NTCredentials;
 import org.apache.hc.client5.http.impl.auth.BasicCredentialsProvider;
-import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
+import org.apache.hc.core5.http.HttpHost;
 import org.sitenetsoft.olinguito.commons.api.http.HttpMethod;
 
 /**
@@ -59,12 +61,16 @@ public class NTLMAuthHttpClientFactory extends DefaultHttpClientFactory {
     this.domain = domain;
   }
 
+  /**
+   * Offers the credentials to the request's own origin only; an NTLM challenge from any other
+   * host (a redirect target, for one) gets nothing.
+   */
   @SuppressWarnings("deprecation") // NTCredentials deprecated in HC 5.x; no replacement for NTLM auth
   @Override
-  protected HttpClientBuilder createBuilder(final HttpMethod method, final URI uri) {
+  protected CredentialsProvider createCredentialsProvider(final HttpMethod method, final URI uri) {
     final BasicCredentialsProvider provider = new BasicCredentialsProvider();
-    provider.setCredentials(new AuthScope(null, -1),
+    provider.setCredentials(new AuthScope(new HttpHost(uri.getScheme(), uri.getHost(), uri.getPort())),
             new NTCredentials(username, password.toCharArray(), workstation, domain));
-    return super.createBuilder(method, uri).setDefaultCredentialsProvider(provider);
+    return provider;
   }
 }

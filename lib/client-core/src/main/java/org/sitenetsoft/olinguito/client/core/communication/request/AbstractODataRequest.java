@@ -22,6 +22,7 @@
  * Copyright 2026 SiteNetSoft - Refactored doExecute() to use transport-agnostic interfaces
  * Copyright 2026 SiteNetSoft - Narrowed catch(Exception) to ReflectiveOperationException
  * Copyright 2026 SiteNetSoft - Port OLINGO-1507: allow suppressing the auto-injected Accept header
+ * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): credential headers redacted in debug log
  */
 package org.sitenetsoft.olinguito.client.core.communication.request;
 
@@ -51,7 +52,9 @@ import java.net.URI;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Abstract representation of an OData request. Get instance by using factories.
@@ -325,7 +328,8 @@ public abstract class AbstractODataRequest extends AbstractRequest implements OD
 
     if (LOG.isDebugEnabled()) {
       for (Map.Entry<String, String> header : request.getAllHeaders().entrySet()) {
-        LOG.debug("HTTP header being sent: {}: {}", header.getKey(), header.getValue());
+        LOG.debug("HTTP header being sent: {}: {}", header.getKey(),
+            loggableHeaderValue(header.getKey(), header.getValue()));
       }
     }
 
@@ -360,6 +364,21 @@ public abstract class AbstractODataRequest extends AbstractRequest implements OD
    * @param <V> ODataResponse type.
    * @return empty OData response instance.
    */
+  /** Headers whose values are credentials and are never written to a log. */
+  private static final Set<String> SENSITIVE_HEADERS = Set.of(
+      "authorization", "proxy-authorization", "cookie", "set-cookie");
+
+  /**
+   * Returns the value of a header as it may appear in a log: credentials are replaced.
+   *
+   * @param name  the header name
+   * @param value the header value
+   * @return the value, or {@code <redacted>} for a credential-bearing header
+   */
+  static String loggableHeaderValue(final String name, final String value) {
+    return name != null && SENSITIVE_HEADERS.contains(name.toLowerCase(Locale.ROOT)) ? "<redacted>" : value;
+  }
+
   @SuppressWarnings("unchecked")
   public <V extends ODataResponse> V getResponseTemplate() {
     for (Class<?> clazz : this.getClass().getDeclaredClasses()) {

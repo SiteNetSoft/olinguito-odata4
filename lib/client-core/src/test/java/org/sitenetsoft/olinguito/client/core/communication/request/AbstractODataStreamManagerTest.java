@@ -17,6 +17,7 @@
  * under the License.
  *
  * Copyright 2026 SiteNetSoft - Port OLINGO-1587: configurable response timeout
+ * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): async get() test
  */
 package org.sitenetsoft.olinguito.client.core.communication.request;
 
@@ -63,5 +64,20 @@ class AbstractODataStreamManagerTest {
     // With the old hardcoded 300s default this would block for minutes.
     assertTrue(elapsedMillis < 30_000L,
         "getResponse() should time out near the configured 1s, took " + elapsedMillis + "ms");
+  }
+
+  @Test
+  void asyncGetWaitsForAResponseThatIsNotReadyYet() throws Exception {
+    final Wrapper<Future<ODataHttpResponse>> futureWrap = new Wrapper<>();
+    final CompletableFuture<ODataHttpResponse> future = new CompletableFuture<>();
+    futureWrap.setWrapped(future);
+    final TestStreamManager manager = new TestStreamManager(futureWrap);
+    manager.setResponseTimeoutInSec(30);
+
+    CompletableFuture.delayedExecutor(200, TimeUnit.MILLISECONDS).execute(() -> future.complete(null));
+
+    // Future.get() without a timeout must wait; it used to time out at once (zero timeout)
+    manager.getAsyncResponse().get();
+    assertTrue(future.isDone());
   }
 }

@@ -20,6 +20,7 @@
  * Copyright 2026 SiteNetSoft - Replaced Apache HttpResponse with ODataHttpResponse
  * Copyright 2026 SiteNetSoft - Narrowed catch(Exception) to specific concurrency exceptions
  * Copyright 2026 SiteNetSoft - Port OLINGO-1587: configurable response timeout (was hardcoded 300s)
+ * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): async get() waits for the response timeout
  */
 package org.sitenetsoft.olinguito.client.core.communication.request;
 
@@ -198,7 +199,8 @@ public abstract class AbstractODataStreamManager<T extends ODataResponse> extend
 
         @Override
         public T get() throws InterruptedException, ExecutionException {
-            return getResponse(0, TimeUnit.SECONDS);
+            // Waits up to the configured response timeout; a zero timeout failed at once
+            return getResponse(responseTimeoutInSec, TimeUnit.SECONDS);
         }
 
         @Override

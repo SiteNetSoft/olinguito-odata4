@@ -17,6 +17,7 @@
  * under the License.
  *
  * Copyright 2026 SiteNetSoft - Code quality: try-with-resources, narrowed exception catch
+ * Copyright 2026 SiteNetSoft - Single package-relative client.properties; no unresolved version in User-Agent
  */
 package org.sitenetsoft.olinguito.client.core.http;
 
@@ -32,17 +33,23 @@ public abstract class AbstractHttpClientFactory implements HttpClientFactory {
 
   private static final Logger LOG = LoggerFactory.getLogger(AbstractHttpClientFactory.class);
 
+  /** Class-path resource, relative to this package, holding the library version. */
+  static final String CLIENT_PROPERTIES = "client.properties";
+
   protected static final String USER_AGENT;
 
   static {
     final StringBuilder userAgent = new StringBuilder("Apache-Olingo");
 
-    try (InputStream input =
-             AbstractHttpClientFactory.class.getResourceAsStream("/client.properties")) {
+    // Package-relative, so that no other client.properties on the class path can shadow it
+    try (InputStream input = AbstractHttpClientFactory.class.getResourceAsStream(CLIENT_PROPERTIES)) {
       if (input != null) {
         final Properties prop = new Properties();
         prop.load(input);
-        userAgent.append('/').append(prop.getProperty("version"));
+        final String version = prop.getProperty("version");
+        if (version != null && !version.isBlank() && !version.startsWith("${")) {
+          userAgent.append('/').append(version);
+        }
       }
     } catch (IOException e) {
       LOG.warn("Could not get Apache Olingo version", e);

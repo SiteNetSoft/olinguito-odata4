@@ -16,6 +16,7 @@
  * Copyright 2026 SiteNetSoft - Named/multi-client support for Quarkus OData client extension
  * Copyright 2026 SiteNetSoft - Pluggable HTTP adapter support (apache/okhttp)
  * Copyright 2026 SiteNetSoft - Run-time configuration via RuntimeValue, bearer authenticator
+ * Copyright 2026 SiteNetSoft - Bearer token bound to the service-root origin; validation releases its beans
  */
 package org.sitenetsoft.olinguito.client.adapter.quarkus.runtime;
 
@@ -28,6 +29,8 @@ import java.util.function.Supplier;
 
 import io.quarkus.arc.Arc;
 import io.quarkus.arc.ArcContainer;
+import io.quarkus.arc.ClientProxy;
+import io.quarkus.arc.InstanceHandle;
 import io.quarkus.runtime.RuntimeValue;
 import io.quarkus.runtime.annotations.Recorder;
 
@@ -169,12 +172,17 @@ public class ODataClientRecorder {
      */
     public void validateClient(String clientName) {
         ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig = clientConfig(clientName);
-        buildHttpClientFactory(
-                clientName,
-                adapterBuilder(clientConfig).build().getConfiguration().getHttpClientFactory(),
-                lookupBean(HttpClientFactory.class),
-                lookupBean(ODataClientAuthenticator.class),
-                clientConfig);
+        // The handles destroy @Dependent instances created only for this check
+        try (InstanceHandle<HttpClientFactory> userFactory = lookupHandle(HttpClientFactory.class);
+                InstanceHandle<ODataClientAuthenticator> authenticator =
+                        lookupHandle(ODataClientAuthenticator.class)) {
+            buildHttpClientFactory(
+                    clientName,
+                    adapterBuilder(clientConfig).build().getConfiguration().getHttpClientFactory(),
+                    userFactory == null ? null : userFactory.get(),
+                    authenticator == null ? null : authenticator.get(),
+                    clientConfig);
+        }
     }
 
     /**
@@ -200,7 +208,34 @@ public class ODataClientRecorder {
         return withAuthenticator(
                 composeHttpClientFactory(clientName, adapterDefault, userFactory, clientConfig),
                 clientName,
-                authenticator);
+                authenticator,
+                serviceRootOrigin(clientName, clientConfig));
+    }
+
+    /**
+     * Returns the origin of the client's configured service root, or {@code null} when none is
+     * configured.
+     */
+    private static URI serviceRootOrigin(
+            String clientName, ODataClientsRuntimeConfig.ODataClientRuntimeConfig clientConfig) {
+        Optional<String> serviceRoot = clientConfig == null || clientConfig.serviceRoot() == null
+                ? Optional.empty()
+                : clientConfig.serviceRoot().filter(root -> !root.isBlank());
+        if (serviceRoot.isEmpty()) {
+            return null;
+        }
+        String invalid = "OData client '" + clientName + "': "
+                + propertyName(clientName, "service-root") + " must be an absolute http(s) URI";
+        URI root;
+        try {
+            root = URI.create(serviceRoot.get());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException(invalid, e);
+        }
+        if (root.getScheme() == null || root.getHost() == null) {
+            throw new IllegalStateException(invalid);
+        }
+        return root;
     }
 
     /**
@@ -244,7 +279,7 @@ public class ODataClientRecorder {
                         + "': " + propertyName(clientName, "proxy.enabled")
                         + " is set, but the proxy is supported only with the Apache adapter and an"
                         + " HttpClientFactory extending DefaultHttpClientFactory; found "
-                        + base.getClass().getName());
+                        + ClientProxy.unwrap(base).getClass().getName());
             }
             URI proxyUri = URI.create(proxy.uri().get());
             base = proxy.username().isPresent() && proxy.password().isPresent()
@@ -266,9 +301,26 @@ public class ODataClientRecorder {
      */
     static HttpClientFactory withAuthenticator(
             HttpClientFactory factory, String clientName, ODataClientAuthenticator authenticator) {
+        return withAuthenticator(factory, clientName, authenticator, null);
+    }
+
+    /**
+     * Wraps the factory so that requests carry {@code Authorization: Bearer <token>} from the
+     * authenticator. With a service root, only requests to the service root's origin (scheme,
+     * host and port) carry the token, so a link or URI pointing at another host never receives it.
+     *
+     * @param factory       the factory to wrap, kept as the delegate
+     * @param clientName    the client name passed to the authenticator
+     * @param authenticator the authenticator bean, or {@code null}
+     * @param serviceRoot   the configured service root, or {@code null} to send the token to every request
+     * @return the factory to install on the client
+     */
+    static HttpClientFactory withAuthenticator(
+            HttpClientFactory factory, String clientName, ODataClientAuthenticator authenticator,
+            URI serviceRoot) {
         return authenticator == null
                 ? factory
-                : new BearerTokenHttpClientFactory(factory, clientName, authenticator);
+                : new BearerTokenHttpClientFactory(factory, clientName, authenticator, serviceRoot);
     }
 
     private static HttpClientFactory basicAuthFactory(
@@ -294,6 +346,11 @@ public class ODataClientRecorder {
     }
 
     private static <T> T lookupBean(Class<T> type) {
+        InstanceHandle<T> handle = lookupHandle(type);
+        return handle == null ? null : handle.get();
+    }
+
+    private static <T> InstanceHandle<T> lookupHandle(Class<T> type) {
         ArcContainer container = Arc.container();
         if (container == null) {
             return null;
@@ -303,7 +360,7 @@ public class ODataClientRecorder {
             throw new IllegalStateException(
                     "More than one " + type.getName() + " bean is defined; the OData client extension needs one");
         }
-        return instance.isResolvable() ? instance.get() : null;
+        return instance.isResolvable() ? instance.getHandle() : null;
     }
 
     private static String propertyName(String clientName, String property) {
@@ -332,12 +389,15 @@ public class ODataClientRecorder {
         private final HttpClientFactory delegate;
         private final String clientName;
         private final ODataClientAuthenticator authenticator;
+        private final URI serviceRoot;
 
         BearerTokenHttpClientFactory(
-                HttpClientFactory delegate, String clientName, ODataClientAuthenticator authenticator) {
+                HttpClientFactory delegate, String clientName, ODataClientAuthenticator authenticator,
+                URI serviceRoot) {
             this.delegate = delegate;
             this.clientName = clientName;
             this.authenticator = authenticator;
+            this.serviceRoot = serviceRoot;
         }
 
         @Override
@@ -360,9 +420,27 @@ public class ODataClientRecorder {
                 // A header set explicitly on the request wins
                 return;
             }
+            if (serviceRoot != null && !sameOrigin(serviceRoot, request.getURI())) {
+                // The token belongs to the service; another host never receives it
+                return;
+            }
             authenticator.bearerToken(clientName)
                     .filter(token -> !token.isBlank())
                     .ifPresent(token -> request.addHeader(AUTHORIZATION, "Bearer " + token));
+        }
+
+        static boolean sameOrigin(URI expected, URI actual) {
+            return actual != null
+                    && expected.getScheme().equalsIgnoreCase(String.valueOf(actual.getScheme()))
+                    && expected.getHost().equalsIgnoreCase(String.valueOf(actual.getHost()))
+                    && effectivePort(expected) == effectivePort(actual);
+        }
+
+        private static int effectivePort(URI uri) {
+            if (uri.getPort() != -1) {
+                return uri.getPort();
+            }
+            return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
         }
 
         private static boolean hasAuthorization(ODataHttpRequest request) {

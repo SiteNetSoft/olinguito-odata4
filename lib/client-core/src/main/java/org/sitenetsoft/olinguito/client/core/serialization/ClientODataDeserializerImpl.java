@@ -19,6 +19,7 @@
  * Copyright 2026 SiteNetSoft - Code quality improvements
  * Copyright 2026 SiteNetSoft - Narrowed catch(Exception) to specific exception types
  * Copyright 2026 SiteNetSoft - Read CSDL JSON metadata in the client deserializer
+ * Copyright 2026 SiteNetSoft - Client review fixes (2026-12): metadata XML without DTD or external entities
  */
 package org.sitenetsoft.olinguito.client.core.serialization;
 
@@ -32,6 +33,7 @@ import java.util.List;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamException;
 
 import org.sitenetsoft.olinguito.client.api.data.ResWrap;
@@ -111,8 +113,12 @@ public class ClientODataDeserializerImpl implements ClientODataDeserializer {
   }
 
   protected XmlMapper getXmlMapper() {
+    // Metadata comes from the network: no DTD processing, no external entities
+    final InputFactoryImpl inputFactory = new InputFactoryImpl();
+    inputFactory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+    inputFactory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
     final XmlMapper xmlMapper = new XmlMapper(
-        new XmlFactory(new InputFactoryImpl(), new OutputFactoryImpl()), new JacksonXmlModule());
+        new XmlFactory(inputFactory, new OutputFactoryImpl()), new JacksonXmlModule());
 
     xmlMapper.setInjectableValues(new InjectableValues.Std().addValue(Boolean.class, Boolean.FALSE));
     xmlMapper.enable(FromXmlParser.Feature.EMPTY_ELEMENT_AS_NULL);
