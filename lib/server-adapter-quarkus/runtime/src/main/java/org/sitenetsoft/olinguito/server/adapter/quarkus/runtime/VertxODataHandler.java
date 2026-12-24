@@ -21,7 +21,11 @@ import io.vertx.core.Handler;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.http.HttpServerResponse;
+import io.vertx.core.net.HostAndPort;
+import io.vertx.core.net.SocketAddress;
 import io.vertx.ext.web.RoutingContext;
+
+import org.jboss.logging.Logger;
 
 import org.sitenetsoft.olinguito.commons.api.http.HttpHeader;
 import org.sitenetsoft.olinguito.commons.api.http.HttpMethod;
@@ -29,10 +33,16 @@ import org.sitenetsoft.olinguito.server.api.ODataContent;
 import org.sitenetsoft.olinguito.server.api.ODataRequest;
 import org.sitenetsoft.olinguito.server.api.ODataRequestHandler;
 import org.sitenetsoft.olinguito.server.api.ODataResponse;
+import org.sitenetsoft.olinguito.server.api.OData;
+import org.sitenetsoft.olinguito.server.api.debug.DebugInformation;
+import org.sitenetsoft.olinguito.server.api.debug.DebugSupport;
+import org.sitenetsoft.olinguito.server.api.debug.DefaultDebugSupport;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -41,14 +51,43 @@ import java.util.Map;
  */
 public class VertxODataHandler implements Handler<RoutingContext> {
 
+    private static final Logger LOG = Logger.getLogger(VertxODataHandler.class);
+
+    static final String CODE_SERVER_ERROR = "ServerError";
+    static final String CODE_BAD_REQUEST = "BadRequest";
+    static final String CODE_METHOD_NOT_ALLOWED = "MethodNotAllowed";
+    static final String MSG_SERVER_ERROR = "Internal server error";
+    static final String MSG_DELETE_BODY = "DELETE must not carry a body";
+
     private final ODataRequestHandler odataHandler;
     private final String basePath;
     private final int split;
+    private final String rootPath;
+    private final boolean proxyForwarding;
+    private final boolean debug;
 
     public VertxODataHandler(ODataRequestHandler odataHandler, String basePath, int split) {
+        this(odataHandler, basePath, split, "", false, false);
+    }
+
+    /**
+     * @param odataHandler    the OData core handler
+     * @param basePath        the service path below the HTTP root path
+     * @param split           number of leading path segments forming the service resolution URI
+     * @param rootPath        the value of {@code quarkus.http.root-path}
+     * @param proxyForwarding whether {@code quarkus.http.proxy.proxy-address-forwarding} is on; only then
+     *                        are scheme and authority taken from the request (Quarkus rewrites them from
+     *                        the trusted {@code X-Forwarded-*} headers)
+     * @param debug           whether {@code ?odata-debug=} is honoured
+     */
+    public VertxODataHandler(ODataRequestHandler odataHandler, String basePath, int split,
+            String rootPath, boolean proxyForwarding, boolean debug) {
         this.odataHandler = odataHandler;
         this.basePath = normalizePath(basePath);
         this.split = split;
+        this.rootPath = normalizePath(rootPath);
+        this.proxyForwarding = proxyForwarding;
+        this.debug = debug;
         this.odataHandler.setSplit(split);
     }
 
@@ -70,21 +109,77 @@ public class VertxODataHandler implements Handler<RoutingContext> {
             ODataResponse odResponse = odataHandler.process(odRequest);
 
             if (odResponse == null) {
-                ctx.response().setStatusCode(500).end("Internal Server Error: null response");
+                LOG.error("OData handler returned a null response");
+                sendError(ctx.response(), 500, CODE_SERVER_ERROR, MSG_SERVER_ERROR);
                 return;
             }
 
-            writeResponse(ctx.response(), odResponse);
-        } catch (Exception e) {
-            // Send explicit error response instead of using ctx.fail()
-            // which might not send a proper HTTP response
-            String errorMessage = e.getMessage() != null ? e.getMessage() : e.getClass().getName();
-            if (!ctx.response().ended()) {
-                ctx.response()
-                        .setStatusCode(500)
-                        .putHeader("Content-Type", "text/plain")
-                        .end("Internal Server Error: " + errorMessage);
+            ODataResponse debugResponse = debug ? debugResponse(ctx, odRequest, odResponse) : null;
+            if (debugResponse != null) {
+                writeResponse(ctx.response(), debugResponse);
+            } else if (odResponse.getStatusCode() == 500) {
+                // The core turns an unexpected processor exception into a 500 whose message is the
+                // exception text. Never send that to the client.
+                LOG.warn("OData processing ended with status 500; response body replaced");
+                sendError(ctx.response(), 500, CODE_SERVER_ERROR, MSG_SERVER_ERROR);
+            } else {
+                writeResponse(ctx.response(), odResponse);
             }
+        } catch (RejectedRequestException e) {
+            sendError(ctx.response(), e.status, e.code, e.getMessage());
+        } catch (Exception e) {
+            LOG.error("Unexpected error while processing OData request", e);
+            sendError(ctx.response(), 500, CODE_SERVER_ERROR, MSG_SERVER_ERROR);
+        }
+    }
+
+    /** Wraps the response in the debug envelope when the client asked for one, otherwise returns null. */
+    private ODataResponse debugResponse(RoutingContext ctx, ODataRequest odRequest, ODataResponse odResponse) {
+        String format = ctx.request().getParam(DebugSupport.ODATA_DEBUG_QUERY_PARAMETER);
+        if (!DebugSupport.ODATA_DEBUG_JSON.equals(format) && !DebugSupport.ODATA_DEBUG_HTML.equals(format)
+                && !DebugSupport.ODATA_DEBUG_DOWNLOAD.equals(format)) {
+            return null;
+        }
+        try {
+            DebugSupport support = new DefaultDebugSupport();
+            support.init(OData.newInstance());
+            if (!support.isUserAuthorized()) {
+                return null;
+            }
+            DebugInformation info = new DebugInformation();
+            info.setRequest(odRequest);
+            info.setApplicationResponse(odResponse);
+            return support.createDebugResponse(format, info);
+        } catch (RuntimeException e) {
+            LOG.error("Could not assemble the debug response", e);
+            return null;
+        }
+    }
+
+    static void sendError(HttpServerResponse response, int status, String code, String message) {
+        if (response.ended()) {
+            return;
+        }
+        if (response.headWritten()) {
+            // Too late to change status or headers; closing is the only honest signal.
+            response.reset();
+            return;
+        }
+        response.setStatusCode(status)
+                .putHeader("Content-Type", "application/json;charset=UTF-8")
+                .end("{\"error\":{\"code\":\"" + code + "\",\"message\":\"" + message + "\"}}");
+    }
+
+    /** Request rejected with a fixed, non-echoing message. */
+    private static final class RejectedRequestException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        private final int status;
+        private final String code;
+
+        RejectedRequestException(int status, String code, String message) {
+            super(message, null, false, false);
+            this.status = status;
+            this.code = code;
         }
     }
 
@@ -95,6 +190,10 @@ public class VertxODataHandler implements Handler<RoutingContext> {
         // Set HTTP method
         HttpMethod httpMethod = extractMethod(vertxRequest);
         odRequest.setMethod(httpMethod);
+
+        if (httpMethod == HttpMethod.DELETE && hasDeclaredBody(vertxRequest)) {
+            throw new RejectedRequestException(400, CODE_BAD_REQUEST, MSG_DELETE_BODY);
+        }
 
         // Set protocol
         odRequest.setProtocol(vertxRequest.version().name());
@@ -115,12 +214,10 @@ public class VertxODataHandler implements Handler<RoutingContext> {
 
     private HttpMethod extractMethod(HttpServerRequest request) {
         HttpMethod httpMethod;
-        String methodName = request.method().name();
-
         try {
-            httpMethod = HttpMethod.valueOf(methodName);
+            httpMethod = HttpMethod.valueOf(request.method().name());
         } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("HTTP method not allowed: " + methodName, e);
+            throw new RejectedRequestException(405, CODE_METHOD_NOT_ALLOWED, "HTTP method not allowed");
         }
 
         // Handle method tunneling for POST requests
@@ -133,16 +230,16 @@ public class VertxODataHandler implements Handler<RoutingContext> {
 
         if (xHttpMethod == null && xHttpMethodOverride == null) {
             return httpMethod;
-        } else if (xHttpMethod == null) {
-            return HttpMethod.valueOf(xHttpMethodOverride);
-        } else if (xHttpMethodOverride == null) {
-            return HttpMethod.valueOf(xHttpMethod);
-        } else {
-            if (!xHttpMethod.equalsIgnoreCase(xHttpMethodOverride)) {
-                throw new IllegalArgumentException(
-                        "Ambiguous X-HTTP-Methods: " + xHttpMethod + " vs " + xHttpMethodOverride);
-            }
-            return HttpMethod.valueOf(xHttpMethod);
+        }
+        if (xHttpMethod != null && xHttpMethodOverride != null
+                && !xHttpMethod.equalsIgnoreCase(xHttpMethodOverride)) {
+            throw new RejectedRequestException(400, CODE_BAD_REQUEST, "Ambiguous X-HTTP-Method headers");
+        }
+        String tunneled = xHttpMethod != null ? xHttpMethod : xHttpMethodOverride;
+        try {
+            return HttpMethod.valueOf(tunneled.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new RejectedRequestException(400, CODE_BAD_REQUEST, "Invalid X-HTTP-Method header");
         }
     }
 
@@ -155,12 +252,10 @@ public class VertxODataHandler implements Handler<RoutingContext> {
     private void fillUriInformation(ODataRequest odRequest, RoutingContext ctx) {
         HttpServerRequest request = ctx.request();
 
-        // Build raw request URI
-        String scheme = request.isSSL() ? "https" : "http";
-        String host = request.getHeader("Host");
-        if (host == null) {
-            host = request.authority() != null ? request.authority().toString() : "localhost";
-        }
+        // Scheme and authority of this server as the client addressed it through a trusted proxy,
+        // or the server's own socket address; never the raw Host header.
+        String scheme = request.scheme() != null ? request.scheme() : (request.isSSL() ? "https" : "http");
+        String host = authority(request);
 
         String path = request.path();
         String query = request.query();
@@ -172,8 +267,9 @@ public class VertxODataHandler implements Handler<RoutingContext> {
 
         // Calculate OData path (path after the base path)
         String rawODataPath = path;
-        if (basePath != null && !basePath.isEmpty() && path.startsWith(basePath)) {
-            rawODataPath = path.substring(basePath.length());
+        String prefix = rootPath + basePath;
+        if (!prefix.isEmpty() && path.startsWith(prefix)) {
+            rawODataPath = path.substring(prefix.length());
             if (!rawODataPath.startsWith("/") && !rawODataPath.isEmpty()) {
                 rawODataPath = "/" + rawODataPath;
             }
@@ -199,7 +295,7 @@ public class VertxODataHandler implements Handler<RoutingContext> {
         }
 
         // Calculate base URI
-        String rawBaseUri = scheme + "://" + host + basePath;
+        String rawBaseUri = scheme + "://" + host + prefix;
         if (rawServiceResolutionUri != null) {
             rawBaseUri += rawServiceResolutionUri;
         }
@@ -209,6 +305,48 @@ public class VertxODataHandler implements Handler<RoutingContext> {
         odRequest.setRawODataPath(rawODataPath);
         odRequest.setRawQueryPath(query);
         odRequest.setRawServiceResolutionUri(rawServiceResolutionUri);
+    }
+
+    /**
+     * The authority used in {@code @odata.context}, {@code nextLink} and similar absolute URLs.
+     * <p>
+     * With proxy-address-forwarding enabled Quarkus has already replaced {@code authority()} using the
+     * {@code X-Forwarded-*} headers it trusts, so it is used as is. With forwarding off,
+     * {@code authority()} is whatever the client put in its {@code Host} header, which must not be
+     * reflected, so the address of the socket the request arrived on is used instead.
+     */
+    private String authority(HttpServerRequest request) {
+        if (proxyForwarding) {
+            HostAndPort authority = request.authority();
+            if (authority != null && authority.host() != null) {
+                return format(authority.host(), authority.port());
+            }
+        }
+        SocketAddress local = request.localAddress();
+        if (local != null && local.host() != null) {
+            return format(local.host(), local.port());
+        }
+        return "localhost";
+    }
+
+    private static String format(String host, int port) {
+        String h = host.indexOf(':') >= 0 && !host.startsWith("[") ? "[" + host + "]" : host;
+        return port > 0 ? h + ":" + port : h;
+    }
+
+    private static boolean hasDeclaredBody(HttpServerRequest request) {
+        if (request.getHeader("Transfer-Encoding") != null) {
+            return true;
+        }
+        String length = request.getHeader("Content-Length");
+        if (length == null) {
+            return false;
+        }
+        try {
+            return Long.parseLong(length.trim()) > 0;
+        } catch (NumberFormatException e) {
+            return true;
+        }
     }
 
     private void writeResponse(HttpServerResponse response, ODataResponse odResponse) {
@@ -244,12 +382,8 @@ public class VertxODataHandler implements Handler<RoutingContext> {
             }
         } catch (Exception e) {
             // Ensure response is always ended
-            if (!response.ended()) {
-                String errorMessage = e.getMessage() != null ? e.getMessage() : e.getClass().getName();
-                response.setStatusCode(500)
-                        .putHeader("Content-Type", "text/plain")
-                        .end("Error writing response: " + errorMessage);
-            }
+            LOG.error("Error writing OData response", e);
+            sendError(response, 500, CODE_SERVER_ERROR, MSG_SERVER_ERROR);
         }
     }
 
@@ -259,7 +393,7 @@ public class VertxODataHandler implements Handler<RoutingContext> {
     }
 
     private String normalizePath(String path) {
-        if (path == null || path.isEmpty()) {
+        if (path == null || path.isEmpty() || "/".equals(path)) {
             return "";
         }
         // Ensure path starts with / and doesn't end with /

@@ -75,6 +75,7 @@ public class TestEntityProcessor implements EntityCollectionProcessor, EntityPro
             EdmEntityType edmEntityType = edmEntitySet.getEntityType();
 
             ContextURL contextUrl = ContextURL.with()
+                    .serviceRoot(java.net.URI.create(request.getRawBaseUri() + "/"))
                     .entitySet(edmEntitySet)
                     .build();
 
@@ -101,6 +102,10 @@ public class TestEntityProcessor implements EntityCollectionProcessor, EntityPro
         List<UriResource> resourcePaths = uriInfo.getUriResourceParts();
         UriResourceEntitySet uriResourceEntitySet = (UriResourceEntitySet) resourcePaths.get(0);
         EdmEntitySet edmEntitySet = uriResourceEntitySet.getEntitySet();
+
+        if ("99".equals(uriResourceEntitySet.getKeyPredicates().get(0).getText())) {
+            throw new IllegalStateException("secret");
+        }
 
         Entity entity = getProduct(1);
 

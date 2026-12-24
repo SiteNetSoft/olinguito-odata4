@@ -30,6 +30,8 @@ import io.smallrye.common.annotation.Identifier;
 import io.vertx.core.Handler;
 import io.vertx.ext.web.Route;
 import io.vertx.ext.web.RoutingContext;
+import org.eclipse.microprofile.config.ConfigProvider;
+import org.jboss.logging.Logger;
 
 import org.sitenetsoft.olinguito.commons.api.edm.provider.CsdlEdmProvider;
 import org.sitenetsoft.olinguito.commons.api.edmx.EdmxReference;
@@ -44,6 +46,8 @@ import org.sitenetsoft.olinguito.server.api.processor.Processor;
  */
 @Recorder
 public class ODataRecorder {
+
+    private static final Logger LOG = Logger.getLogger(ODataRecorder.class);
 
     private static final Map<String, ODataRequestHandler> HANDLERS = new ConcurrentHashMap<>();
 
@@ -85,8 +89,14 @@ public class ODataRecorder {
             try {
                 ODataRequestHandler handler = getHandler(serviceName);
                 if (handler != null) {
-                    int split = getSplit(serviceName);
-                    new VertxODataHandler(handler, basePath, split).handle(ctx);
+                    var serviceConfig = runtimeConfig.getValue().services().get(serviceName);
+                    int split = serviceConfig != null ? serviceConfig.split() : 0;
+                    boolean debug = serviceConfig != null && serviceConfig.debug();
+                    var config = ConfigProvider.getConfig();
+                    String rootPath = config.getOptionalValue("quarkus.http.root-path", String.class).orElse("");
+                    boolean forwarding = config.getOptionalValue(
+                            "quarkus.http.proxy.proxy-address-forwarding", Boolean.class).orElse(false);
+                    new VertxODataHandler(handler, basePath, split, rootPath, forwarding, debug).handle(ctx);
                 } else {
                     ctx.response()
                             .setStatusCode(503)
@@ -97,20 +107,11 @@ public class ODataRecorder {
                                             : " qualified with @Identifier(\"" + serviceName + "\")."));
                 }
             } catch (Exception e) {
-                if (!ctx.response().ended()) {
-                    String errorMessage = e.getMessage() != null ? e.getMessage() : e.getClass().getName();
-                    ctx.response()
-                            .setStatusCode(500)
-                            .putHeader("Content-Type", "text/plain")
-                            .end("OData handler error: " + errorMessage);
-                }
+                LOG.error("OData handler error", e);
+                VertxODataHandler.sendError(ctx.response(), 500,
+                        VertxODataHandler.CODE_SERVER_ERROR, VertxODataHandler.MSG_SERVER_ERROR);
             }
         };
-    }
-
-    private int getSplit(String serviceName) {
-        var serviceConfig = runtimeConfig.getValue().services().get(serviceName);
-        return serviceConfig != null ? serviceConfig.split() : 0;
     }
 
     private static ODataRequestHandler getHandler(String serviceName) {

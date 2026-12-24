@@ -22,14 +22,16 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasKey;
 
 /**
  * Integration tests for the OData Quarkus extension.
  * <p>
- * Note: These tests are currently disabled due to an issue with the Quarkus test framework
- * where the server starts but connections fail with NoHttpResponse on port 8081. This appears
- * to be a timing issue with the QuarkusUnitTest extension where routes aren't fully registered
- * before tests run. The extension works correctly when tested manually or in the fit module.
+ * The application runs on a random test port ({@code quarkus.http.test-port=0}); forwarded-header
+ * handling and the debug flag need different configuration and are covered in
+ * {@link ODataForwardedHostTest} and {@link ODataDebugFlagTest}.
  */
 class ODataExtensionTest {
 
@@ -72,5 +74,61 @@ class ODataExtensionTest {
                 .when().get("/nonexistent")
                 .then()
                 .statusCode(404);
+    }
+
+    @Test
+    void rawHostIsNotReflectedWhenForwardingOff() {
+        given()
+                .header("Host", "evil.example.test")
+                .header("X-Forwarded-Host", "evil2.example.test")
+                .when().get("/odata/Products")
+                .then()
+                .statusCode(200)
+                .body(containsString("@odata.context"))
+                .body(not(containsString("evil.example.test")))
+                .body(not(containsString("evil2.example.test")));
+    }
+
+    @Test
+    void serverErrorBodyHasNoMessage() {
+        given()
+                .when().get("/odata/Products(99)")
+                .then()
+                .statusCode(500)
+                .contentType(containsString("json"))
+                .body("error.code", equalTo("ServerError"))
+                .body("error.message", equalTo("Internal server error"))
+                .body(not(containsString("secret")))
+                .body(not(containsString("IllegalStateException")));
+    }
+
+    @Test
+    void deleteWithBodyIsReadOrRefused() {
+        given()
+                .contentType("application/json")
+                .body("{\"x\":1}")
+                .when().delete("/odata/Products(1)")
+                .then()
+                .statusCode(400)
+                .body("error.code", equalTo("BadRequest"))
+                .body("error.message", equalTo("DELETE must not carry a body"));
+    }
+
+    @Test
+    void deleteWithoutBodyStillWorks() {
+        given()
+                .when().delete("/odata/Products(1)")
+                .then()
+                .statusCode(204);
+    }
+
+    @Test
+    void debugEnvelopeIsNotProducedWhenFlagIsOff() {
+        given()
+                .when().get("/odata/Products?odata-debug=json")
+                .then()
+                .statusCode(200)
+                .body("$", not(hasKey("request")))
+                .body(containsString("@odata.context"));
     }
 }
