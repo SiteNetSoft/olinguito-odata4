@@ -29,7 +29,7 @@ public class EdmDuration extends SingletonPrimitiveType {
 
   private static final Pattern PATTERN = Pattern.compile(
       "[-+]?P(?:(\\p{Digit}+)D)?(?:T(?:(\\p{Digit}+)H)?(?:(\\p{Digit}+)M)?"
-          + "(?:(\\p{Digit}+(?:\\.(?:\\p{Digit}+?)0*)?)S)?)?");
+          + "(?:(\\p{Digit}+(?:\\.\\p{Digit}+)?)S)?)?");
 
   private static final EdmDuration INSTANCE = new EdmDuration();
 

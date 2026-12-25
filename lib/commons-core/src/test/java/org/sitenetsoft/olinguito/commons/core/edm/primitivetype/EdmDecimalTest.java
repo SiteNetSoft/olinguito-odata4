@@ -22,12 +22,16 @@ package org.sitenetsoft.olinguito.commons.core.edm.primitivetype;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.Duration;
 
 import org.sitenetsoft.olinguito.commons.api.edm.EdmPrimitiveType;
+import org.sitenetsoft.olinguito.commons.api.edm.EdmPrimitiveTypeException;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmPrimitiveTypeKind;
 import org.junit.jupiter.api.Test;
 
@@ -210,5 +214,48 @@ class EdmDecimalTest extends PrimitiveTypeBaseTest {
     assertFalse(EdmPrimitiveTypeFactory.getInstance(EdmPrimitiveTypeKind.Decimal).
         validateDecimals("1e97", null, null, 7, "floating", null));
     
+  }
+
+  /** A short literal with a huge exponent must not be expanded to its plain form (billions of digits). */
+  @Test
+  void hugeExponentIsRejectedWithoutExpansion() {
+    assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+      assertFalse(instance.validate("1E999999999", null, null, null, null, null));
+      assertFalse(instance.validate("-1.5e+999999999", null, null, 30, 2, null));
+      assertFalse(instance.validate("1E-999999999", null, null, null, null, null));
+      assertFalse(instance.validate("1E99999999999", null, null, null, null, null));
+      assertFalse(instance.validateDecimals("1E999999999", null, null, 7, "variable", null));
+      assertFalse(instance.validateDecimals("1E99999999999", null, null, 7, "floating", null));
+      expectFacetsErrorInValueOfString(instance, "1E999999999", null, null, null, null, null);
+      assertThrows(EdmPrimitiveTypeException.class, () -> instance.valueToString(
+          new BigDecimal("1E999999999"), null, null, null, null, null));
+    });
+    // the bound is the number of digits of the plain form
+    assertTrue(instance.validate("1E9999", null, null, null, null, null));
+    assertFalse(instance.validate("1E10000", null, null, null, null, null));
+    assertTrue(instance.validate("0E999999999", null, null, null, null, null));
+  }
+
+  /** The literal check must stay linear for long runs of zeros (no regular-expression backtracking). */
+  @Test
+  void longLiteralsAreCheckedInLinearTime() {
+    final String zeros = "0".repeat(200_000);
+    assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+      assertFalse(instance.validate(zeros + "x", null, null, null, null, null));
+      assertFalse(instance.validate("1." + zeros + "x", null, null, null, 5, null));
+      assertFalse(instance.validate("1." + zeros + "1", null, null, null, null, null));
+    });
+  }
+
+  /** The counting rules of the former expression: leading zeros and trailing fraction zeros. */
+  @Test
+  void zerosAreCountedAsBefore() {
+    assertTrue(instance.validate("007", null, null, 1, null, null));
+    assertTrue(instance.validate("0", null, null, 0, null, null));
+    assertFalse(instance.validate("1.0", null, null, null, 0, null));
+    assertTrue(instance.validate("1.50", null, null, 2, 1, null));
+    assertTrue(instance.validate("1.0E1", null, null, 2, 0, null));
+    assertFalse(instance.validate("1.00E1", null, null, 3, 0, null));
+    assertTrue(instance.validate("0.000E2", null, null, null, 1, null));
   }
 }

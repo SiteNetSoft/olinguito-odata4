@@ -28,6 +28,7 @@ import java.math.BigInteger;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmPrimitiveType;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmPrimitiveTypeKind;
 import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 class EdmDurationTest extends PrimitiveTypeBaseTest {
 
@@ -103,5 +104,13 @@ class EdmDurationTest extends PrimitiveTypeBaseTest {
     expectUnconvertibleErrorInValueOfString(instance, "PT1.1S", BigInteger.class);
 
     expectTypeErrorInValueOfString(instance, "PT0S");
+  }
+
+  /** A long run of fraction zeros must not make the literal check backtrack (quadratic time). */
+  @Test
+  void longFractionIsCheckedInLinearTime() {
+    final String zeros = "0".repeat(200_000);
+    assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), () ->
+        expectContentErrorInValueOfString(instance, "PT1." + zeros + "xS"));
   }
 }

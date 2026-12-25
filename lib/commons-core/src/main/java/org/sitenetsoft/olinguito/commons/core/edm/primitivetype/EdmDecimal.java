@@ -33,8 +33,19 @@ import org.sitenetsoft.olinguito.commons.api.edm.EdmPrimitiveTypeException;
  */
 public final class EdmDecimal extends SingletonPrimitiveType {
 
+  /**
+   * The literal grammar. The groups hold the integer digits, the fraction digits and the exponent
+   * (without the {@code E}); leading and trailing zeros are counted in {@link #digitCounts(String)}.
+   * The expression has no ambiguous quantifiers, so matching is linear in the length of the input.
+   */
   private static final Pattern PATTERN = Pattern.compile(
-          "(?:\\+|-)?(?:0*(\\p{Digit}+?))(?:\\.(\\p{Digit}+?)0*)?((?:E|e)(?:\\+|-)?\\p{Digit}+)?");
+      "[+-]?(\\p{Digit}+)(?:\\.(\\p{Digit}+))?(?:[Ee]([+-]?\\p{Digit}+))?");
+
+  /**
+   * The largest number of digits a value may have when written without an exponent. A literal such as
+   * {@code 1E999999999} is short but stands for a billion digits; it is rejected instead of expanded.
+   */
+  static final int MAX_DIGITS = 10_000;
 
   private static final EdmDecimal INSTANCE = new EdmDecimal();
 
@@ -73,18 +84,68 @@ public final class EdmDecimal extends SingletonPrimitiveType {
     return PATTERN.matcher(value).matches();
   }
 
+  /**
+   * Counts the significant integer digits and the decimals of a literal as they appear in its plain
+   * (exponent-free) form: leading zeros of the integer part are not significant, trailing zeros of the
+   * fraction are not counted but a fraction has at least one decimal. The plain form is never built.
+   *
+   * @return {significant integer digits, decimals}, or {@code null} if the literal is not valid or its
+   * plain form would have more than {@link #MAX_DIGITS} digits
+   */
+  private static int[] digitCounts(final String value) {
+    final Matcher matcher = PATTERN.matcher(value);
+    if (!matcher.matches()) {
+      return null;
+    }
+    final String integerPart = matcher.group(1);
+    final String fraction = matcher.group(2);
+    if ((long) integerPart.length() + (fraction == null ? 0 : fraction.length()) > MAX_DIGITS) {
+      return null;
+    }
+    if (matcher.group(3) == null) {
+      return new int[] { significantLength(integerPart), fraction == null ? 0 : fractionLength(fraction) };
+    }
+    final BigDecimal number;
+    try {
+      number = new BigDecimal(value);
+    } catch (final NumberFormatException e) {
+      return null; // the exponent is out of range
+    }
+    final long scale = number.scale();
+    final long integerDigits = number.signum() == 0 ? 0 : Math.max(0L, number.precision() - scale);
+    if (integerDigits + Math.max(0L, scale) > MAX_DIGITS) {
+      return null;
+    }
+    final int decimals = scale <= 0 ? 0
+        : number.signum() == 0 ? 1
+        : Math.max(1, number.stripTrailingZeros().scale());
+    return new int[] { (int) integerDigits, decimals };
+  }
+
+  private static int significantLength(final String integerPart) {
+    int start = 0;
+    while (start < integerPart.length() && integerPart.charAt(start) == '0') {
+      start++;
+    }
+    return integerPart.length() - start;
+  }
+
+  private static int fractionLength(final String fraction) {
+    int end = fraction.length();
+    while (end > 1 && fraction.charAt(end - 1) == '0') {
+      end--;
+    }
+    return end;
+  }
+
   private static boolean validatePrecisionAndScale(final String value, final Integer precision,
       final Integer scale) {
-
-    Matcher matcher = PATTERN.matcher(value);
-    matcher.matches();
-	if (matcher.group(3) != null) {
-		String plainValue = new BigDecimal(value).toPlainString();
-		matcher = PATTERN.matcher(plainValue);
-		matcher.matches();
-	}
-    final int significantIntegerDigits = "0".equals(matcher.group(1)) ? 0 : matcher.group(1).length();
-    final int decimals = matcher.group(2) == null ? 0 : matcher.group(2).length();
+    final int[] counts = digitCounts(value);
+    if (counts == null) {
+      return false;
+    }
+    final int significantIntegerDigits = counts[0];
+    final int decimals = counts[1];
     return (precision == null || (significantIntegerDigits >= 0 && 
         significantIntegerDigits <= precision - ((scale == null) ? 0 : scale))) &&
         (( decimals == 0 && ((scale == null) ? 0 : scale) < 0) ||
@@ -102,15 +163,12 @@ public final class EdmDecimal extends SingletonPrimitiveType {
   }
 
   private boolean validatePrecisionAndScale(String value, Integer precision, String scale) {
-    Matcher matcher = PATTERN.matcher(value);
-    matcher.matches();
-    if (matcher.group(3) != null) {
-      String plainValue = new BigDecimal(value).toPlainString();
-      matcher = PATTERN.matcher(plainValue);
-      matcher.matches();
+    final int[] counts = digitCounts(value);
+    if (counts == null) {
+      return false;
     }
-    int significantIntegerDigits = "0".equals(matcher.group(1)) ? 0 : matcher.group(1).length();
-    int decimals = matcher.group(2) == null ? 0 : matcher.group(2).length();
+    int significantIntegerDigits = counts[0];
+    int decimals = counts[1];
     
     try {
       int scaleValue = (scale == null) ? 0 : Integer.parseInt(scale);
@@ -127,11 +185,12 @@ public final class EdmDecimal extends SingletonPrimitiveType {
       } else if (scaleValue.equals("floating")) {
         Matcher matcher1 = PATTERN.matcher(value);
         matcher1.matches();
-        significantIntegerDigits = "0".equals(matcher1.group(1)) ? 0 : matcher1.group(1).length();
-        decimals = matcher1.group(2) == null ? 0 : matcher1.group(2).length();
+        significantIntegerDigits = significantLength(matcher1.group(1));
+        decimals = matcher1.group(2) == null ? 0 : fractionLength(matcher1.group(2));
         int exponents = 0;
         if (matcher1.group(3) != null) {
-          exponents = Integer.parseInt(matcher1.group(3).substring(1));
+          // digitCounts accepted the literal, so the exponent is small enough for an int
+          exponents = Integer.parseInt(matcher1.group(3));
           if (exponents < -95 || exponents > 96) {
             if (String.valueOf(exponents).startsWith("-")) {
               significantIntegerDigits += Integer.parseInt(String.valueOf(exponents + 95).substring(1));
@@ -266,6 +325,10 @@ public final class EdmDecimal extends SingletonPrimitiveType {
             throw new EdmPrimitiveTypeException("The value '" + value + "' does not match the facets' constraints.");
           }
     } else if (value instanceof BigDecimal bigDecimalValue) {
+      if (plainLength(bigDecimalValue) > MAX_DIGITS) {
+        throw new EdmPrimitiveTypeException("The value has more than " + MAX_DIGITS
+            + " digits when written without an exponent.");
+      }
       final int digits = bigDecimalValue.scale() >= 0
           ? Math.max(bigDecimalValue.precision(), bigDecimalValue.scale())
               : bigDecimalValue.precision();
@@ -280,5 +343,10 @@ public final class EdmDecimal extends SingletonPrimitiveType {
     }
 
     return result;
+  }
+
+  private static long plainLength(final BigDecimal value) {
+    final long scale = value.scale();
+    return scale < 0 ? value.precision() - scale : Math.max(value.precision(), scale);
   }
 }

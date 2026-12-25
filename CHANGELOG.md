@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Security
+
+- `Edm.Decimal`: a short literal with a huge exponent (`1E999999999`) was expanded to its plain form
+  (a billion digits) to check precision and scale, which exhausted the heap. Reachable through a JSON
+  or XML request body, a Decimal key predicate or function parameter, and in IEEE754Compatible mode a
+  JSON string. The digits are now counted without building the plain form, and a value with more than
+  10,000 digits in plain form is rejected (`validate` is false, `valueOfString` and `valueToString`
+  throw `EdmPrimitiveTypeException`).
+- `Edm.Decimal` and `Edm.Duration`: the literal checks used regular expressions that backtracked in
+  quadratic time on long runs of zeros (for example a 1 MB JSON string for a Decimal in
+  IEEE754Compatible mode). Both expressions are now linear.
+
 ### Changed
 
 - Quarkus 3.40.2.1 (was 3.39.5). The root `pom.xml` is the only place that sets `quarkus.version`;
