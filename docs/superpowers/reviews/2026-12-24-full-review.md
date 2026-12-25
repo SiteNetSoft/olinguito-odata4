@@ -379,3 +379,5 @@ All were fixed test-first (the new tests were run against the earlier fixes and 
 - **M9** Missing tests added: option joining and raw `$id` (above), the fraction-side bound
   (`1E-10000` valid with scale 10,000, `1E-10001` not), header-name escaping, `$batch` end to end, and
   `EdmDurationTest.fractionWithTrailingZerosStillParses` (`PT1.000S`).
+
+After the fix wave: full `mvn -B -T 4 verify` on Java 25 and Java 21, 4,455 tests, 0 failures.
