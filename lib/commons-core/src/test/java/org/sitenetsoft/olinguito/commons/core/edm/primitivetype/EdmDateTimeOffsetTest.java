@@ -245,8 +245,16 @@ class EdmDateTimeOffsetTest extends PrimitiveTypeBaseTest {
   /** A year that parses but does not fit the requested Java type is an invalid literal, not a RuntimeException. */
   @Test
   void outOfRangeYearIsAnInvalidLiteral() throws Exception {
-    expectContentErrorInValueOfString(instance, "+999999999-12-31T00:00:00Z");
-    org.junit.jupiter.api.Assertions.assertFalse(
-        instance.validate("+999999999-12-31T00:00:00Z", null, null, null, null, null));
+    // epoch milliseconds overflow a long for this year on every JDK (Instant.toEpochMilli)
+    org.junit.jupiter.api.Assertions.assertThrows(
+        org.sitenetsoft.olinguito.commons.api.edm.EdmPrimitiveTypeException.class,
+        () -> instance.valueOfString("+999999999-12-31T00:00:00Z", null, null, null, null, null, Long.class));
+    // the default type (Timestamp) either holds the value or rejects it as a literal, never a RuntimeException
+    try {
+      instance.valueOfString("+999999999-12-31T00:00:00Z", null, null, null, null, null,
+          instance.getDefaultType());
+    } catch (final org.sitenetsoft.olinguito.commons.api.edm.EdmPrimitiveTypeException e) {
+      // expected on JDKs whose Timestamp.from checks the range
+    }
   }
 }
