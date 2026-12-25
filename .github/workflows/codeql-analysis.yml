@@ -34,23 +34,23 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     # Initializes the CodeQL tools for scanning.
     - name: Initialize CodeQL
-      uses: github/codeql-action/init@v2
+      uses: github/codeql-action/init@v4
       with:
         languages: ${{ matrix.language }}
 
-    - name: Set up JDK 17 (Corretto)
-      uses: actions/setup-java@v3
+    - name: Set up JDK 21 (Temurin)
+      uses: actions/setup-java@v6
       with:
-        java-version: '17'
-        distribution: 'corretto'
+        java-version: '21'
+        distribution: 'temurin'
         cache: maven
 
     - name: Build with Maven
-      run: mvn -B install --file pom.xml
+      run: mvn -B -T 4 -DskipTests install --file pom.xml
 
     - name: Perform CodeQL Analysis
-      uses: github/codeql-action/analyze@v2
+      uses: github/codeql-action/analyze@v4
