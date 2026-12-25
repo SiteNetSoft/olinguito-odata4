@@ -347,6 +347,9 @@ public final class EdmDecimal extends SingletonPrimitiveType {
 
   private static long plainLength(final BigDecimal value) {
     final long scale = value.scale();
+    if (value.signum() == 0 && scale <= 0) {
+      return 1; // toPlainString() of 0E+n is "0", as digitCounts counts it
+    }
     return scale < 0 ? value.precision() - scale : Math.max(value.precision(), scale);
   }
 }

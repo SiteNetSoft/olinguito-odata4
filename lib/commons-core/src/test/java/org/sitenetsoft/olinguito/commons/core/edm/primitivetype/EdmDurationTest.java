@@ -113,4 +113,13 @@ class EdmDurationTest extends PrimitiveTypeBaseTest {
     assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), () ->
         expectContentErrorInValueOfString(instance, "PT1." + zeros + "xS"));
   }
+
+  @Test
+  void fractionWithTrailingZerosStillParses() throws Exception {
+    final BigDecimal value = instance.valueOfString("PT1.000S", null, null, 3, null, null, BigDecimal.class);
+    org.junit.jupiter.api.Assertions.assertEquals(0, new BigDecimal("1.000").compareTo(value));
+    final String written = instance.valueToString(value, null, null, 3, null, null);
+    org.junit.jupiter.api.Assertions.assertEquals(0, value.compareTo(
+        instance.valueOfString(written, null, null, 3, null, null, BigDecimal.class)));
+  }
 }

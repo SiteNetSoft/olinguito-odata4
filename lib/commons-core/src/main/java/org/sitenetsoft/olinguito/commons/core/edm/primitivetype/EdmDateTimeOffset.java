@@ -97,7 +97,12 @@ public final class EdmDateTimeOffset extends SingletonPrimitiveType {
     } else if (returnType == Instant.class) {
       return (T) zdt.toInstant();
     } else if (Timestamp.class.isAssignableFrom(returnType)) {
-      return (T) Timestamp.from(zdt.toInstant());
+      // Timestamp.from wraps silently on Java 17/21 when the epoch milliseconds overflow a long;
+      // toEpochMilli throws ArithmeticException instead, which valueOfString reports as illegal content
+      final Instant instant = zdt.toInstant();
+      final Timestamp timestamp = new Timestamp(instant.toEpochMilli());
+      timestamp.setNanos(instant.getNano());
+      return (T) timestamp;
     } else if (java.sql.Date.class.isAssignableFrom(returnType)) {
       return (T) new java.sql.Date(zdt.toInstant().truncatedTo(ChronoUnit.SECONDS).toEpochMilli());
     } else if (java.sql.Time.class.isAssignableFrom(returnType)) {

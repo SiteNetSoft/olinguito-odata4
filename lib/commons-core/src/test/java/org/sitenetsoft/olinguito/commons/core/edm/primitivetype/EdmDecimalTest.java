@@ -218,7 +218,7 @@ class EdmDecimalTest extends PrimitiveTypeBaseTest {
 
   /** A short literal with a huge exponent must not be expanded to its plain form (billions of digits). */
   @Test
-  void hugeExponentIsRejectedWithoutExpansion() {
+  void hugeExponentIsRejectedWithoutExpansion() throws Exception {
     assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
       assertFalse(instance.validate("1E999999999", null, null, null, null, null));
       assertFalse(instance.validate("-1.5e+999999999", null, null, 30, 2, null));
@@ -234,6 +234,11 @@ class EdmDecimalTest extends PrimitiveTypeBaseTest {
     assertTrue(instance.validate("1E9999", null, null, null, null, null));
     assertFalse(instance.validate("1E10000", null, null, null, null, null));
     assertTrue(instance.validate("0E999999999", null, null, null, null, null));
+    // zero has the plain form "0" whatever its scale, so it is written, not rejected
+    assertEquals("0", instance.valueToString(new BigDecimal("0E999999999"), null, null, null, null, null));
+    // the bound on the fraction side
+    assertTrue(instance.validate("1E-10000", null, null, null, 10_000, null));
+    assertFalse(instance.validate("1E-10001", null, null, null, 10_001, null));
   }
 
   /** The literal check must stay linear for long runs of zeros (no regular-expression backtracking). */
