@@ -189,6 +189,8 @@ public class ODataJsonDeserializer implements ODataDeserializer {
           .build();
     } catch (final IOException e) {
       throw wrapParseException(e);
+    } catch (final RuntimeException e) {
+      throw invalidPayload(e);
     }
   }
 
@@ -247,6 +249,8 @@ public class ODataJsonDeserializer implements ODataDeserializer {
           .build();
     } catch (final IOException e) {
       throw wrapParseException(e);
+    } catch (final RuntimeException e) {
+      throw invalidPayload(e);
     }
   }
 
@@ -611,6 +615,8 @@ public class ODataJsonDeserializer implements ODataDeserializer {
 
     } catch (final IOException e) {
       throw wrapParseException(e);
+    } catch (final RuntimeException e) {
+      throw invalidPayload(e);
     }
   }
 
@@ -759,6 +765,8 @@ public class ODataJsonDeserializer implements ODataDeserializer {
       return result;
     } catch (final IOException e) {
       throw wrapParseException(e);
+    } catch (final RuntimeException e) {
+      throw invalidPayload(e);
     }
   }
 
@@ -1579,6 +1587,8 @@ public class ODataJsonDeserializer implements ODataDeserializer {
       return DeserializerResultImpl.with().property(property).build();
     } catch (final IOException e) {
       throw wrapParseException(e);
+    } catch (final RuntimeException e) {
+      throw invalidPayload(e);
     }
   }
 
@@ -1632,6 +1642,8 @@ public class ODataJsonDeserializer implements ODataDeserializer {
       return DeserializerResultImpl.with().property(property).build();
     } catch (final IOException e) {
       throw wrapParseException(e);
+    } catch (final RuntimeException e) {
+      throw invalidPayload(e);
     }
   }
 
@@ -1666,10 +1678,17 @@ public class ODataJsonDeserializer implements ODataDeserializer {
       return DeserializerResultImpl.with().entityReferences(parsedValues).build();
     } catch (final IOException e) {
       throw wrapParseException(e);
+    } catch (final RuntimeException e) {
+      throw invalidPayload(e);
     } catch (final URISyntaxException e) {
       throw new DeserializerException("failed to read @odata.id", e,
           DeserializerException.MessageKeys.UNKNOWN_CONTENT);
     }
+  }
+
+  /** A malformed body that slipped past the checks (a missing member, an unexpected node type, ...). */
+  private static DeserializerException invalidPayload(final RuntimeException e) {
+    return new DeserializerException("Invalid JSON payload.", e, DeserializerException.MessageKeys.INVALID_PAYLOAD);
   }
 
   private DeserializerException wrapParseException(final IOException e) {

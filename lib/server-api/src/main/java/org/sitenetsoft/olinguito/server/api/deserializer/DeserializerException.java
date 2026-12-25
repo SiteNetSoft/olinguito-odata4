@@ -63,7 +63,9 @@ public class DeserializerException extends ODataLibraryException {
     /** parameter: action parameter name */
     INVALID_ACTION_PARAMETER_TYPE,
     /** parameter: parameterName */
-    INVALID_NULL_PARAMETER;
+    INVALID_NULL_PARAMETER,
+    /** no parameter: the body is structurally malformed (missing attribute, invalid URI, ...) */
+    INVALID_PAYLOAD;
 
     @Override
     public String getKey() {

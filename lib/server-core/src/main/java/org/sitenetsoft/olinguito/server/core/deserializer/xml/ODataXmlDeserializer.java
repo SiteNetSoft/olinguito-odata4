@@ -38,6 +38,7 @@ import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.events.Attribute;
 import javax.xml.stream.events.StartElement;
 import javax.xml.stream.events.XMLEvent;
+import javax.xml.stream.util.EventReaderDelegate;
 
 import org.sitenetsoft.olinguito.commons.api.Constants;
 import org.sitenetsoft.olinguito.commons.api.data.AbstractODataObject;
@@ -75,6 +76,19 @@ public class ODataXmlDeserializer implements ODataDeserializer {
 
   private static final XMLInputFactory FACTORY = XMLInputFactory.newFactory();
 
+  static {
+    // Configured once: changing the shared factory on every call raced with readers being created.
+    FACTORY.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+    FACTORY.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+  }
+
+  /**
+   * The deepest element nesting a request body may have. Inline entities (deep insert) and nested
+   * complex values are read recursively; this bound keeps the recursion far from the end of a worker
+   * thread's stack. 500 elements allow some 160 levels of inline entities.
+   */
+  static final int MAX_ELEMENT_DEPTH = 500;
+
   private static final QName propertiesQName = new QName(Constants.NS_METADATA, Constants.PROPERTIES);
   private static final QName propertyValueQName = new QName(Constants.NS_METADATA, Constants.VALUE);
   private static final QName contextQName = new QName(Constants.NS_METADATA, Constants.CONTEXT);
@@ -100,9 +114,44 @@ public class ODataXmlDeserializer implements ODataDeserializer {
   }
   
   protected XMLEventReader getReader(final InputStream input) throws XMLStreamException {
-    FACTORY.setProperty(XMLInputFactory.SUPPORT_DTD, false);
-    FACTORY.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
-    return FACTORY.createXMLEventReader(input);
+    return new DepthLimitingReader(FACTORY.createXMLEventReader(input));
+  }
+
+  /** Fails with an {@link XMLStreamException} once elements are nested deeper than {@link #MAX_ELEMENT_DEPTH}. */
+  private static final class DepthLimitingReader extends EventReaderDelegate {
+    private int depth;
+
+    DepthLimitingReader(final XMLEventReader reader) {
+      super(reader);
+    }
+
+    @Override
+    public XMLEvent nextEvent() throws XMLStreamException {
+      return count(super.nextEvent());
+    }
+
+    @Override
+    public Object next() {
+      try {
+        return nextEvent();
+      } catch (final XMLStreamException e) {
+        throw new IllegalStateException(e);
+      }
+    }
+
+    private XMLEvent count(final XMLEvent event) throws XMLStreamException {
+      if (event.isStartElement() && ++depth > MAX_ELEMENT_DEPTH) {
+        throw new XMLStreamException("Elements are nested deeper than " + MAX_ELEMENT_DEPTH + " levels.");
+      } else if (event.isEndElement()) {
+        depth--;
+      }
+      return event;
+    }
+  }
+
+  /** A malformed payload that slipped past the checks above (missing attribute, invalid URI, ...). */
+  private static DeserializerException invalidPayload(final RuntimeException e) {
+    return new DeserializerException("Invalid XML payload.", e, DeserializerException.MessageKeys.INVALID_PAYLOAD);
   }
 
   private Object primitive(final XMLEventReader reader, final StartElement start,
@@ -293,6 +342,8 @@ public class ODataXmlDeserializer implements ODataDeserializer {
           edmProperty.isCollection());
       return DeserializerResultImpl.with().property(property)
           .build();
+    } catch (final RuntimeException e) {
+      throw invalidPayload(e);
     } catch (XMLStreamException e) {
       throw new DeserializerException(e.getMessage(), e, DeserializerException.MessageKeys.IO_EXCEPTION);
     } catch (final EdmPrimitiveTypeException e) {
@@ -338,7 +389,12 @@ public class ODataXmlDeserializer implements ODataDeserializer {
       DeserializerException {
 
     boolean foundEndElement = false;
-    EdmNavigationProperty navigationProperty = edmEntityType.getNavigationProperty(link.getTitle());
+    final EdmNavigationProperty navigationProperty = link.getTitle() == null ? null
+        : edmEntityType.getNavigationProperty(link.getTitle());
+    if (navigationProperty == null) {
+      throw new DeserializerException("Navigation property not found: " + link.getTitle(),
+          DeserializerException.MessageKeys.NAVIGATION_PROPERTY_NOT_FOUND, link.getTitle());
+    }
     while (reader.hasNext() && !foundEndElement) {
       final XMLEvent event = reader.nextEvent();
 
@@ -534,6 +590,9 @@ public class ODataXmlDeserializer implements ODataDeserializer {
               if (mediaETag != null) {
                 entity.setMediaETag(mediaETag.getValue());
               }
+            } else if (link.getRel() == null) {
+              throw new DeserializerException("Link without rel attribute",
+                  DeserializerException.MessageKeys.INVALID_PAYLOAD);
             } else if (link.getRel().startsWith(Constants.NS_NAVIGATION_LINK_REL)) {
               inline(reader, event.asStartElement(), link, resolvedType);
               if (link.getInlineEntity() == null && link.getInlineEntitySet() == null) {
@@ -609,6 +668,8 @@ public class ODataXmlDeserializer implements ODataDeserializer {
       }
       return DeserializerResultImpl.with().entity(entity)
           .build();
+    } catch (final RuntimeException e) {
+      throw invalidPayload(e);
     } catch (XMLStreamException e) {
       throw new DeserializerException(e.getMessage(), e,
           DeserializerException.MessageKeys.IO_EXCEPTION);
@@ -696,6 +757,8 @@ public class ODataXmlDeserializer implements ODataDeserializer {
         }
       }
       return DeserializerResultImpl.with().entityCollection(entityCollection).build();
+    } catch (final RuntimeException e) {
+      throw invalidPayload(e);
     } catch (final XMLStreamException e) {
       throw new DeserializerException(e.getMessage(), e, DeserializerException.MessageKeys.IO_EXCEPTION);
     } catch (final EdmPrimitiveTypeException e) {
@@ -722,6 +785,8 @@ public class ODataXmlDeserializer implements ODataDeserializer {
         }
       }
       return DeserializerResultImpl.with().entityReferences(references).build();
+    } catch (final RuntimeException e) {
+      throw invalidPayload(e);
     } catch (XMLStreamException e) {
       throw new DeserializerException(e.getMessage(), e, DeserializerException.MessageKeys.IO_EXCEPTION);
     }
@@ -767,6 +832,8 @@ public class ODataXmlDeserializer implements ODataDeserializer {
       }
       return DeserializerResultImpl.with().actionParameters(parameters)
           .build();
+    } catch (final RuntimeException e) {
+      throw invalidPayload(e);
     } catch (XMLStreamException e) {
       throw new DeserializerException(e.getMessage(), e, DeserializerException.MessageKeys.IO_EXCEPTION);
     } catch (final EdmPrimitiveTypeException e) {

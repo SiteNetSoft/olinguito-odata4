@@ -23,7 +23,6 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.sitenetsoft.olinguito.commons.api.ex.ODataRuntimeException;
 import org.sitenetsoft.olinguito.commons.api.http.HttpHeader;
 import org.sitenetsoft.olinguito.commons.api.http.HttpMethod;
 import org.sitenetsoft.olinguito.server.api.ODataRequest;
@@ -43,7 +42,7 @@ public class BatchReferenceRewriter {
     return (matcher.matches()) ? matcher.group(1) : null;
   }
 
-  public void replaceReference(final ODataRequest request) {
+  public void replaceReference(final ODataRequest request) throws BatchDeserializerException {
     final String reference = getReferenceInURI(request);
 
     if (reference != null) {
@@ -52,7 +51,10 @@ public class BatchReferenceRewriter {
       if (replacement != null) {
         replaceContentIdReference(request, reference, replacement);
       } else {
-        throw new ODataRuntimeException("Required Content-Id for reference \"" + reference + "\" not found.");
+        // a client error (400), not a server error: the request refers to a Content-ID that no earlier
+        // part of the change set created
+        throw new BatchDeserializerException("Required Content-Id for reference not found.",
+            MessageKeys.INVALID_CONTENT_ID, "0");
       }
     }
   }
