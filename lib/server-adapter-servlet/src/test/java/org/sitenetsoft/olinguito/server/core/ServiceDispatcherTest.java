@@ -510,4 +510,26 @@ class ServiceDispatcherTest {
       }
     });
   }
+
+  /** Malformed $entity requests are client errors (400), not 500s from a NullPointerException or a cast. */
+  @Test
+  void entityIdErrorsAreClientErrors() throws Exception {
+    final ServiceHandler handler = Mockito.mock(ServiceHandler.class);
+    beforeTest(handler);
+    final String[] paths = {
+        "trippin/$entity",
+        "trippin/$entity?$id=%25zz",
+        "trippin/$entity?$id=" + Encoder.encode("http://localhost:" + TOMCAT_PORT + "/trippin/$metadata") };
+    for (final String path : paths) {
+      try (ClassicHttpResponse response = httpGET("http://localhost:" + TOMCAT_PORT + "/" + path)) {
+        // the mocked handler writes no error body; the status handed to it is what counts
+      }
+    }
+    final ArgumentCaptor<ODataServerError> errors = ArgumentCaptor.forClass(ODataServerError.class);
+    Mockito.verify(handler, Mockito.times(paths.length)).processError(errors.capture(),
+        ArgumentCaptor.forClass(ErrorResponse.class).capture());
+    for (final ODataServerError error : errors.getAllValues()) {
+      Assertions.assertEquals(400, error.getStatusCode());
+    }
+  }
 }

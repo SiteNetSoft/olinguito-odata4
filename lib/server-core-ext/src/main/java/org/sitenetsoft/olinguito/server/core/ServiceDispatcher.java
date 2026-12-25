@@ -76,6 +76,7 @@ import org.sitenetsoft.olinguito.server.core.requests.OperationRequest;
 import org.sitenetsoft.olinguito.server.core.requests.ServiceDocumentRequest;
 import org.sitenetsoft.olinguito.server.core.uri.parser.Parser;
 import org.sitenetsoft.olinguito.server.core.uri.parser.UriParserSemanticException;
+import org.sitenetsoft.olinguito.server.core.uri.parser.UriParserSyntaxException;
 import org.sitenetsoft.olinguito.server.core.uri.validator.UriValidator;
 
 public class ServiceDispatcher extends RequestURLHierarchyVisitor {
@@ -348,27 +349,40 @@ public class ServiceDispatcher extends RequestURLHierarchyVisitor {
       ODataResponse odResponse) throws ODataLibraryException,
       ODataApplicationException {
     StringBuilder sb = new StringBuilder();
-    StringTokenizer st = new StringTokenizer(query, "&");
-    boolean first = true;
+    StringBuilder otherOptions = new StringBuilder();
+    String idValue = null;
+    StringTokenizer st = new StringTokenizer(query == null ? "" : query, "&");
     while(st.hasMoreTokens()) {
       String token = st.nextToken();
       if (token.startsWith("$id=")) {
-        URI id = URI.create(Decoder.decode(token.substring(4)));
-        sb.append(id.getPath());
+        idValue = token.substring(4);
       } else {
-        if (first) {
-          sb.append("?");
-        } else {
-          sb.append("&");
-        }
-        sb.append(token);
+        otherOptions.append(otherOptions.length() == 0 ? "?" : "&").append(token);
       }
-    }    
+    }
+    if (idValue == null) {
+      throw new UriParserSyntaxException("$entity requires the system query option $id.",
+          UriParserSyntaxException.MessageKeys.ENTITYID_MISSING_SYSTEM_QUERY_OPTION_ID);
+    }
+    try {
+      sb.append(new URI(Decoder.decode(idValue)).getPath());
+    } catch (URISyntaxException | IllegalArgumentException e) {
+      throw new UriParserSyntaxException("The $id value is not a valid URI.", e,
+          UriParserSyntaxException.MessageKeys.SYNTAX);
+    }
+    sb.append(otherOptions);
     DataRequest dataRequest = new DataRequest(this.odata, this.metadata);
     this.request = dataRequest;
     
     this.request.setODataRequest(odRequest);
-    this.request = this.request.parseLink(URI.create(sb.toString()));
+    final URI link;
+    try {
+      link = new URI(sb.toString());
+    } catch (URISyntaxException e) {
+      throw new UriParserSyntaxException("The $id value is not a valid URI.", e,
+          UriParserSyntaxException.MessageKeys.SYNTAX);
+    }
+    this.request = this.request.parseLink(link);
 
     this.request.setODataRequest(odRequest);
     this.request.setCustomContentTypeSupport(this.customContentSupport);

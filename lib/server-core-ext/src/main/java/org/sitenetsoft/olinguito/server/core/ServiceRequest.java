@@ -53,6 +53,7 @@ import org.sitenetsoft.olinguito.server.api.uri.UriInfo;
 import org.sitenetsoft.olinguito.server.core.requests.DataRequest;
 import org.sitenetsoft.olinguito.server.core.uri.parser.Parser;
 import org.sitenetsoft.olinguito.server.core.uri.parser.UriParserException;
+import org.sitenetsoft.olinguito.server.core.uri.parser.UriParserSemanticException;
 import org.sitenetsoft.olinguito.server.core.uri.validator.UriValidationException;
 
 public abstract class ServiceRequest {
@@ -351,6 +352,11 @@ public abstract class ServiceRequest {
         getODataRequest().getRawBaseUri());
     ServiceDispatcher dispatcher = new ServiceDispatcher(odata, serviceMetadata, null, customContentType);
     dispatcher.visit(reqUriInfo);
+    if (!(dispatcher.request instanceof DataRequest)) {
+      // $id must name an entity, not $metadata, $batch, the service document or an operation
+      throw new UriParserSemanticException("The link does not identify an entity.",
+          UriParserSemanticException.MessageKeys.ONLY_FOR_ENTITY_TYPES, "$id");
+    }
     dispatcher.request.setUriInfo(reqUriInfo);
     return (DataRequest)dispatcher.request;
   }

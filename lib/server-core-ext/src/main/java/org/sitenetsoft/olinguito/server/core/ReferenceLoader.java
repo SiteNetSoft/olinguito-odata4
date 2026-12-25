@@ -20,6 +20,7 @@
  */
 package org.sitenetsoft.olinguito.server.core;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.Map;
 
@@ -98,14 +99,16 @@ class ReferenceLoader {
           refProvider = this.globalReferenceMap.get(include.getNamespace());
 
           if (refProvider == null) {
-            InputStream is = resolver.resolveReference(reference.getUri(), base);
-            if (is == null) {
-              throw new EdmException("Failed to load Reference " + reference.getUri() + " loading failed");
-            } else {
+            try (InputStream is = resolver.resolveReference(reference.getUri(), base)) {
+              if (is == null) {
+                throw new EdmException("Failed to load Reference " + reference.getUri() + " loading failed");
+              }
               // do not implicitly load core vocabularies any more. But if the
               // references loading the core vocabularies try to use local if we can
               refProvider = this.factory.build(is, resolver, false, useLocal,
                   recursivelyLoadReferences, include.getNamespace());
+            } catch (IOException e) {
+              throw new EdmException("Failed to load Reference " + reference.getUri() + " loading failed", e);
             }
           }
 
@@ -141,12 +144,14 @@ class ReferenceLoader {
       throws ODataException {
     CsdlSchema schema = provider.getVocabularySchema(namespace);
     if (schema == null) {
-      InputStream is = this.getClass().getClassLoader().getResourceAsStream(resource);
-      if (is != null) {
+      try (InputStream is = this.getClass().getClassLoader().getResourceAsStream(resource)) {
+        if (is == null) {
+          throw new ODataException("failed to load " + resource + " core vocabulary");
+        }
         SchemaBasedEdmProvider childProvider = this.factory.build(is, null, false, false, true, "");
         provider.addVocabularySchema(namespace, childProvider);
-      } else {
-        throw new ODataException("failed to load " + resource + " core vocabulary");
+      } catch (IOException e) {
+        throw new ODataException("failed to load " + resource + " core vocabulary", e);
       }
     }
   }
