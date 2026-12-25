@@ -107,4 +107,11 @@ class EdmDateTest extends PrimitiveTypeBaseTest {
 
     expectTypeErrorInValueOfString(instance, "2012-02-29");
   }
+
+  /** A year that parses but does not fit the requested Java type is an invalid literal, not a RuntimeException. */
+  @Test
+  void outOfRangeYearIsAnInvalidLiteral() throws Exception {
+    expectContentErrorInValueOfString(instance, "+999999999-12-31");
+    org.junit.jupiter.api.Assertions.assertFalse(instance.validate("+999999999-12-31", null, null, null, null, null));
+  }
 }

@@ -18,6 +18,8 @@
  */
 package org.sitenetsoft.olinguito.commons.core.edm.primitivetype;
 
+import java.time.DateTimeException;
+
 import org.sitenetsoft.olinguito.commons.api.edm.EdmPrimitiveType;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmPrimitiveTypeException;
 import org.sitenetsoft.olinguito.commons.api.edm.FullQualifiedName;
@@ -66,7 +68,13 @@ abstract class AbstractPrimitiveType implements EdmPrimitiveType {
       }
       return null;
     }
-    return internalValueOfString(value, isNullable, maxLength, precision, scale, isUnicode, returnType);
+    try {
+      return internalValueOfString(value, isNullable, maxLength, precision, scale, isUnicode, returnType);
+    } catch (final IllegalArgumentException | ArithmeticException | DateTimeException e) {
+      // a literal that matches the syntax but does not fit the Java type (for example the year
+      // +999999999 as a Timestamp or Calendar) is invalid content, not an unexpected server error
+      throw new EdmPrimitiveTypeException("The literal '" + value + "' has illegal content.", e);
+    }
   }
 
   protected abstract <T> T internalValueOfString(String value,
