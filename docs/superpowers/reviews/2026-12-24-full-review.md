@@ -382,5 +382,14 @@ All were fixed test-first (the new tests were run against the earlier fixes and 
 - **N1** (re-review) after M4 the link path was raw but `parseLink` searched it for the decoded
   service path, so a service root such as `/my%20svc` was not stripped and valid `$entity` links failed.
   The service path is now raw as well. Test: `server-core-ext` `ServiceRequestParseLinkTest`.
+- **Key order** (found by the OFBiz consumer) `EdmEntityTypeImpl` held `keyPropertyRefs` in a
+  `ConcurrentHashMap`, so a key declared (productId, purpose, currency, fromDate) was listed in another
+  order in `getKeyPropertyRefs()`, `$metadata` and canonical URLs. It is now a synchronized `LinkedHashMap`
+  (`getKeyPredicateNames()` was already ordered). `properties` and `navigationProperties` were already
+  `LinkedHashMap`. Test: `EdmEntityTypeImplTest.keyKeepsDeclaredOrder` (red before the fix). The fix exposed a latent
+  bug in `ParserHelper.parseKeyPredicate`: with a referential constraint on the first declared key
+  property, `ESKeyNav(1)/NavPropertyETTwoKeyNavMany('2')` assigned `'2'` to the constrained property
+  (it only worked by hash order). Constrained key properties are now skipped when reading the literal;
+  covered by the existing `ResourcePathParserTest.referentialConstraints`.
 
 After the fix wave: full `mvn -B -T 4 verify` on Java 25 and Java 21, 4,455 tests, 0 failures; after N1, Java 25, 4,456 tests, 0 failures.

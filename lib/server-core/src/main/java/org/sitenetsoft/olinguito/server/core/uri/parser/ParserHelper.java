@@ -401,10 +401,15 @@ public class ParserHelper {
 
     if (partner != null) {
       for (final EdmKeyPropertyRef candidate : keyPropertyRefs) {
-    	  final UriParameter simpleKey = simpleKey(tokenizer, candidate, edm, referringType, aliases);
-          if (simpleKey != null) {
-            keys.add(simpleKey);
-          }
+        // When other key properties remain, a value determined by a referential constraint is not in
+        // the URI; the literal belongs to another key property, whatever the declaration order is.
+        if (keyPropertyRefs.size() > referencedNames.size() && referencedNames.get(candidate.getName()) != null) {
+          continue;
+        }
+        final UriParameter simpleKey = simpleKey(tokenizer, candidate, edm, referringType, aliases);
+        if (simpleKey != null) {
+          keys.add(simpleKey);
+        }
       }
     }
 

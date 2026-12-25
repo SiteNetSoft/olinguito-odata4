@@ -24,9 +24,9 @@ package org.sitenetsoft.olinguito.commons.core.edm;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.sitenetsoft.olinguito.commons.api.edm.Edm;
@@ -47,8 +47,9 @@ public class EdmEntityTypeImpl extends AbstractEdmStructuredType implements EdmE
   private final boolean hasStream;
   protected EdmEntityType entityBaseType;
   private final List<String> keyPredicateNames = new CopyOnWriteArrayList<>();
+  // Declaration order is significant (canonical URLs, $metadata), so not a hash map.
   private final Map<String, EdmKeyPropertyRef> keyPropertyRefs =
-      new ConcurrentHashMap<>();
+      Collections.synchronizedMap(new LinkedHashMap<>());
   private volatile List<EdmKeyPropertyRef> keyPropertyRefsList;
   private volatile List<EdmAlternateKey> alternateKeys;
 
@@ -124,7 +125,9 @@ public class EdmEntityTypeImpl extends AbstractEdmStructuredType implements EdmE
   public List<EdmKeyPropertyRef> getKeyPropertyRefs() {
     checkBaseType();
     if (keyPropertyRefsList == null) {
-      keyPropertyRefsList = new ArrayList<EdmKeyPropertyRef>(keyPropertyRefs.values());
+      synchronized (keyPropertyRefs) {
+        keyPropertyRefsList = new ArrayList<EdmKeyPropertyRef>(keyPropertyRefs.values());
+      }
     }
     if (keyPropertyRefsList.isEmpty() && entityBaseType != null) {
       return entityBaseType.getKeyPropertyRefs();

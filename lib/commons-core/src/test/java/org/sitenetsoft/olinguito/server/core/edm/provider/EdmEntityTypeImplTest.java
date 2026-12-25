@@ -124,6 +124,32 @@ class EdmEntityTypeImplTest {
   }
 
   @Test
+  void keyKeepsDeclaredOrder() throws Exception {
+    CsdlEdmProvider provider = mock(CsdlEdmProvider.class);
+    EdmProviderImpl edm = new EdmProviderImpl(provider);
+    FullQualifiedName name = new FullQualifiedName("namespace", "Price");
+    CsdlEntityType csdl = new CsdlEntityType().setName("Price");
+    List<CsdlProperty> props = new ArrayList<>();
+    List<CsdlPropertyRef> key = new ArrayList<>();
+    for (String n : new String[] { "productId", "purpose", "currency", "fromDate" }) {
+      props.add(new CsdlProperty().setName(n).setType(EdmPrimitiveTypeKind.String.getFullQualifiedName()));
+      key.add(new CsdlPropertyRef().setName(n));
+    }
+    csdl.setProperties(props);
+    csdl.setKey(key);
+    when(provider.getEntityType(name)).thenReturn(csdl);
+    EdmEntityType type = new EdmEntityTypeImpl(edm, name, csdl);
+
+    List<String> expected = List.of("productId", "purpose", "currency", "fromDate");
+    assertEquals(expected, type.getKeyPredicateNames());
+    List<String> refNames = new ArrayList<>();
+    for (EdmKeyPropertyRef ref : type.getKeyPropertyRefs()) {
+      refNames.add(ref.getName());
+    }
+    assertEquals(expected, refNames);
+  }
+
+  @Test
   void testAbstractBaseTypeWithoutKey() throws Exception {
     CsdlEdmProvider provider = mock(CsdlEdmProvider.class);
     EdmProviderImpl edm = new EdmProviderImpl(provider);

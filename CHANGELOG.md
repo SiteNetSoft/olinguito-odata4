@@ -30,6 +30,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `EdmEntityTypeImpl`: a composite key was kept in a `ConcurrentHashMap`, so `getKeyPropertyRefs()` (and with it `$metadata` and canonical URLs) did not follow the order of the `PropertyRef` elements in the CSDL; it now keeps the declared order.
 - Request bodies that are malformed in structure (an Atom link without `rel`, an unknown navigation
   link title, an `m:ref` without `id`, an invalid `xml:base`, an empty body, a 4.01 JSON delta entry
   without `@id`, ...) were 500 (a `NullPointerException` or `IllegalArgumentException`); they are now
