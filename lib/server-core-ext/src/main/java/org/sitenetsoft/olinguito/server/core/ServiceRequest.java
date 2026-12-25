@@ -334,7 +334,7 @@ public abstract class ServiceRequest {
   public DataRequest parseLink(URI uri) throws UriParserException, UriValidationException  {
     String path = "/";
     URI servicePath = URI.create(getODataRequest().getRawBaseUri());
-    path = servicePath.getPath();
+    path = servicePath.getRawPath(); // raw, like the link path below
     
     String rawPath = uri.getRawPath();
     int e = rawPath.indexOf(path);

@@ -24,7 +24,9 @@ All notable changes to this project are documented here. The format follows
 - XML (Atom) request bodies: inline entities and complex values nested deeper than the stack allowed
   ended in `StackOverflowError` on Java 17 and 21. Elements may now be nested 100 levels deep on every
   JDK (the JDK parser's own default since Java 24, which the deserializer now replaces with its own
-  check); deeper bodies are 400 with `INVALID_PAYLOAD`.
+  check); deeper bodies are 400 with `INVALID_PAYLOAD`. The shared XML input factory sets
+  `jdk.xml.maxElementDepth=0` where the StAX implementation supports it; the deserializer's own limit of
+  100 always applies.
 
 ### Fixed
 
@@ -47,6 +49,8 @@ All notable changes to this project are documented here. The format follows
   names `$metadata` or another non-entity resource were 500; they are now 400. With two or more query
   options besides `$id`, the options after the first were glued on with a second `?`. The `$id` value
   is decoded once only, so an encoded `%` in a key (`People('a%2520b')` in the query) is kept.
+  Links are resolved against the raw service path, so a service root with an encoded character
+  (`/my%20svc`) no longer makes `$entity` and binding links fail.
 - `server-core-ext`: the streams of referenced and core vocabulary documents are closed after reading.
 - The XML deserializer configures its shared `XMLInputFactory` once instead of on every call.
 
