@@ -16,6 +16,29 @@ All notable changes to this project are documented here. The format follows
 - `Edm.Decimal` and `Edm.Duration`: the literal checks used regular expressions that backtracked in
   quadratic time on long runs of zeros (for example a 1 MB JSON string for a Decimal in
   IEEE754Compatible mode). Both expressions are now linear.
+- Debug output (`odata-debug=html`, only when debug support is enabled): the URI tab wrote request
+  text (filter and search literals, custom query option names) into the HTML page without escaping,
+  a reflected cross-site scripting hole. All request text on the HTML debug page is now escaped.
+- XML (Atom) request bodies: inline entities and complex values nested deeper than the stack allowed
+  ended in `StackOverflowError` on Java 17 and 21. Elements may now be nested 500 levels deep; deeper
+  bodies are 400.
+
+### Fixed
+
+- Request bodies that are malformed in structure (an Atom link without `rel`, an unknown navigation
+  link title, an `m:ref` without `id`, an invalid `xml:base`, an empty body, a 4.01 JSON delta entry
+  without `@id`, ...) were 500 (a `NullPointerException` or `IllegalArgumentException`); they are now
+  400 with the new `DeserializerException.MessageKeys.INVALID_PAYLOAD`.
+- Primitive values that match the literal syntax but do not fit the Java type (for example the year
+  `+999999999` for `Edm.Date` or `Edm.DateTimeOffset`) were 500; `valueOfString` now throws
+  `EdmPrimitiveTypeException` and `validate` returns false.
+- A change-set part that refers to an unknown Content-ID (`$7/...`) was 500; it is now 400
+  (`BatchDeserializerException`, `INVALID_CONTENT_ID`).
+- `server-core-ext` (`ServiceDispatcher`): `$entity` without `$id`, an invalid `$id` and an `$id` that
+  names `$metadata` or another non-entity resource were 500; they are now 400. With two or more query
+  options besides `$id`, the options after the first were glued on with a second `?`.
+- `server-core-ext`: the streams of referenced and core vocabulary documents are closed after reading.
+- The XML deserializer configures its shared `XMLInputFactory` once instead of on every call.
 
 ### Changed
 
@@ -26,6 +49,8 @@ All notable changes to this project are documented here. The format follows
   get Vert.x and Netty from the Quarkus BOM again.
 - `server-tecsvc-quarkus` declares a build-order-only dependency on `server-adapter-quarkus-deployment`,
   so a parallel build (`-T`) no longer fails when the Quarkus build runs before that module.
+- CI: the CodeQL workflow uses `github/codeql-action@v4` (v2 is retired) on Temurin 21 without
+  running the tests; the main workflow's token is read-only.
 
 ### Known
 
