@@ -28,3 +28,6 @@ replay_pid*.log
 
 # Local planning scratch space (task briefs, reviews, ledgers); never part of the repository.
 .superpowers/
+
+# local AI-assistant instructions, never published
+CLAUDE.md
