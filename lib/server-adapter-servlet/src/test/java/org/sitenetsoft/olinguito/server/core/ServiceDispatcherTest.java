@@ -532,4 +532,23 @@ class ServiceDispatcherTest {
       Assertions.assertEquals(400, error.getStatusCode());
     }
   }
+
+  /** The $id value is decoded once: an encoded '%' in a key survives, other options are joined with '&'. */
+  @Test
+  void entityIdKeepsEncodingAndJoinsOptions() throws Exception {
+    final ServiceHandler handler = Mockito.mock(ServiceHandler.class);
+    helpGETTest(handler, "trippin/$entity?$id=" + Encoder.encode("http://localhost:" + TOMCAT_PORT
+        + "/trippin/People('a%20b')") + "&a=1&b=2", new TestResult() {
+      @Override
+      public void validate() throws Exception {
+        ArgumentCaptor<DataRequest> arg1 = ArgumentCaptor.forClass(DataRequest.class);
+        ArgumentCaptor<EntityResponse> arg2 = ArgumentCaptor.forClass(EntityResponse.class);
+        Mockito.verify(handler).read(arg1.capture(), arg2.capture());
+        final DataRequest request = arg1.getValue();
+        Assertions.assertEquals("'a b'", request.getKeyPredicates().get(0).getText());
+        Assertions.assertEquals(2, request.getUriInfo().getCustomQueryOptions().size());
+        Assertions.assertEquals("2", request.getUriInfo().getCustomQueryOptions().get(1).getText());
+      }
+    });
+  }
 }

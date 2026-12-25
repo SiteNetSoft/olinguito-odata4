@@ -336,10 +336,10 @@ public abstract class ServiceRequest {
     URI servicePath = URI.create(getODataRequest().getRawBaseUri());
     path = servicePath.getPath();
     
-    String rawPath = uri.getPath();
+    String rawPath = uri.getRawPath();
     int e = rawPath.indexOf(path);
     if (-1 == e) {
-      rawPath = uri.getPath();
+      rawPath = uri.getRawPath();
     } else {
       rawPath = rawPath.substring(e+path.length());
     }
@@ -348,7 +348,7 @@ public abstract class ServiceRequest {
     // flag (OData 4.01 URL Conventions section 4.3.6) to thread here; the parser is built with the
     // convention off. Per-entity-set and per-navigation-property keyAsSegmentAllowed model flags are
     // still honored, because ResourcePathParser consults them independently of the service flag.
-    UriInfo reqUriInfo = new Parser(serviceMetadata.getEdm(), odata).parseUri(rawPath, uri.getQuery(), null,
+    UriInfo reqUriInfo = new Parser(serviceMetadata.getEdm(), odata).parseUri(rawPath, uri.getRawQuery(), null,
         getODataRequest().getRawBaseUri());
     ServiceDispatcher dispatcher = new ServiceDispatcher(odata, serviceMetadata, null, customContentType);
     dispatcher.visit(reqUriInfo);

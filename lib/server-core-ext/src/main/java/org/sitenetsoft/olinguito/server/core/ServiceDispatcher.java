@@ -365,7 +365,8 @@ public class ServiceDispatcher extends RequestURLHierarchyVisitor {
           UriParserSyntaxException.MessageKeys.ENTITYID_MISSING_SYSTEM_QUERY_OPTION_ID);
     }
     try {
-      sb.append(new URI(Decoder.decode(idValue)).getPath());
+      // decoded once (the query encoding); the path stays percent-encoded for the URI parser
+      sb.append(new URI(Decoder.decode(idValue)).getRawPath());
     } catch (URISyntaxException | IllegalArgumentException e) {
       throw new UriParserSyntaxException("The $id value is not a valid URI.", e,
           UriParserSyntaxException.MessageKeys.SYNTAX);
