@@ -390,6 +390,9 @@ All were fixed test-first (the new tests were run against the earlier fixes and 
   bug in `ParserHelper.parseKeyPredicate`: with a referential constraint on the first declared key
   property, `ESKeyNav(1)/NavPropertyETTwoKeyNavMany('2')` assigned `'2'` to the constrained property
   (it only worked by hash order). Constrained key properties are now skipped when reading the literal;
-  covered by the existing `ResourcePathParserTest.referentialConstraints`.
+  covered by the existing `ResourcePathParserTest.referentialConstraints`. When every key property is
+  constrained the old lenient behaviour is kept on purpose (`ESKeyNav(1)/NavPropertyETMediaMany(2)`).
+  A bare literal with two or more open key properties is rejected with `WRONG_NUMBER_OF_KEY_PROPERTIES`
+  (`UnconstrainedPartnerKeyTest`).
 
 After the fix wave: full `mvn -B -T 4 verify` on Java 25 and Java 21, 4,455 tests, 0 failures; after N1, Java 25, 4,456 tests, 0 failures.

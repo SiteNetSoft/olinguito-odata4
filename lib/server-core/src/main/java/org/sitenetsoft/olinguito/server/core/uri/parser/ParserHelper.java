@@ -409,6 +409,7 @@ public class ParserHelper {
         final UriParameter simpleKey = simpleKey(tokenizer, candidate, edm, referringType, aliases);
         if (simpleKey != null) {
           keys.add(simpleKey);
+          break;
         }
       }
     }
