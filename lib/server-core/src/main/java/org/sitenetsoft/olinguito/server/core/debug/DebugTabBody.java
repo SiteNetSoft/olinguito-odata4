@@ -99,7 +99,8 @@ public class DebugTabBody implements DebugTab {
       writer.append("\n</pre>\n");
       break;
     case IMAGE:
-      writer.append("<img src=\"data:").append(response.getHeader(HttpHeader.CONTENT_TYPE)).append(";base64,")
+      writer.append("<img src=\"data:")
+      .append(DebugResponseHelperImpl.escapeHtml(response.getHeader(HttpHeader.CONTENT_TYPE))).append(";base64,")
       .append(body)
       .append("\" />\n");
       break;

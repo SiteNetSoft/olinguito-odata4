@@ -51,7 +51,8 @@ class DebugTabBodyTest extends AbstractDebugTabTest {
     assertEquals("\"{\\\"property\\\": true}\"", createJson(new DebugTabBody(response)));
 
     response.setContent(new ByteArrayInputStream("{\"property\": false}".getBytes(StandardCharsets.UTF_8)));
-    assertEquals("<pre class=\"code json\">\n{\"property\": false}\n</pre>\n", createHtml(new DebugTabBody(response)));
+    assertEquals("<pre class=\"code json\">\n{&quot;property&quot;: false}\n</pre>\n",
+        createHtml(new DebugTabBody(response)));
   }
 
   @Test
@@ -65,7 +66,7 @@ class DebugTabBodyTest extends AbstractDebugTabTest {
 
     response.setContent(new ByteArrayInputStream(
         "<?xml version='1.1'?>\n<c xmlns=\"d\" />\n".getBytes(StandardCharsets.UTF_8)));
-    assertEquals("<pre class=\"code xml\">\n&lt;?xml version='1.1'?&gt;\n&lt;c xmlns=\"d\" /&gt;\n\n</pre>\n",
+    assertEquals("<pre class=\"code xml\">\n&lt;?xml version='1.1'?&gt;\n&lt;c xmlns=&quot;d&quot; /&gt;\n\n</pre>\n",
         createHtml(new DebugTabBody(response)));
   }
 
@@ -103,5 +104,11 @@ class DebugTabBodyTest extends AbstractDebugTabTest {
     assertEquals("\"Could not parse Body for Debug Output\"", createJson(new DebugTabBody(response)));
     assertEquals("<pre class=\"code\">\nCould not parse Body for Debug Output\n</pre>\n",
         createHtml(new DebugTabBody(response)));
+  }
+
+  @Test
+  void escapeHtmlEscapesQuotes() {
+    org.junit.jupiter.api.Assertions.assertEquals("a&quot;b&lt;c&gt;&amp;",
+        DebugResponseHelperImpl.escapeHtml("a\"b<c>&"));
   }
 }

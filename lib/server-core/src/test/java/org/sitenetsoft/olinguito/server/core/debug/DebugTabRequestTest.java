@@ -153,4 +153,17 @@ class DebugTabRequestTest extends AbstractDebugTabTest {
     assertEquals(expectedHtml, createHtml(requestTab));
   }
 
+
+  @Test
+  void htmlEscapesHeaderNames() throws Exception {
+    final org.sitenetsoft.olinguito.server.api.ODataRequest request =
+        new org.sitenetsoft.olinguito.server.api.ODataRequest();
+    request.setMethod(org.sitenetsoft.olinguito.commons.api.http.HttpMethod.GET);
+    request.setRawRequestUri("http://localhost/odata/");
+    request.setProtocol("HTTP/1.1");
+    request.addHeader("<b>name", java.util.List.of("v"));
+    final String html = createHtml(new DebugTabRequest(request));
+    org.junit.jupiter.api.Assertions.assertFalse(html.contains("<b>name"), html);
+    org.junit.jupiter.api.Assertions.assertTrue(html.contains("&lt;b&gt;name"), html);
+  }
 }

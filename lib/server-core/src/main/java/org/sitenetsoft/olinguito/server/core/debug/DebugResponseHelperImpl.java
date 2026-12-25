@@ -256,7 +256,8 @@ public class DebugResponseHelperImpl implements DebugResponseHelper {
   }
 
   protected static String escapeHtml(final String value) {
-    return value == null ? null : value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    return value == null ? null
+        : value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
   }
 
   /**
