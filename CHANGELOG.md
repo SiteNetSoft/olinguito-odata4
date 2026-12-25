@@ -10,33 +10,43 @@ All notable changes to this project are documented here. The format follows
 - `Edm.Decimal`: a short literal with a huge exponent (`1E999999999`) was expanded to its plain form
   (a billion digits) to check precision and scale, which exhausted the heap. Reachable through a JSON
   or XML request body, a Decimal key predicate or function parameter, and in IEEE754Compatible mode a
-  JSON string. The digits are now counted without building the plain form, and a value with more than
-  10,000 digits in plain form is rejected (`validate` is false, `valueOfString` and `valueToString`
-  throw `EdmPrimitiveTypeException`).
+  JSON string. The digits are now counted without building the plain form. A literal with more than
+  10,000 digit characters (leading zeros included) or a value with more than 10,000 digits in plain
+  form is rejected (`validate` is false, `valueOfString` and `valueToString` throw
+  `EdmPrimitiveTypeException`); zero (`0E999999999`) is written as `0`.
 - `Edm.Decimal` and `Edm.Duration`: the literal checks used regular expressions that backtracked in
   quadratic time on long runs of zeros (for example a 1 MB JSON string for a Decimal in
   IEEE754Compatible mode). Both expressions are now linear.
 - Debug output (`odata-debug=html`, only when debug support is enabled): the URI tab wrote request
   text (filter and search literals, custom query option names) into the HTML page without escaping,
-  a reflected cross-site scripting hole. All request text on the HTML debug page is now escaped.
+  a reflected cross-site scripting hole. All request text on the HTML debug page is now escaped,
+  including request header names, double quotes and the response content type in the image tag.
 - XML (Atom) request bodies: inline entities and complex values nested deeper than the stack allowed
-  ended in `StackOverflowError` on Java 17 and 21. Elements may now be nested 500 levels deep; deeper
-  bodies are 400.
+  ended in `StackOverflowError` on Java 17 and 21. Elements may now be nested 100 levels deep on every
+  JDK (the JDK parser's own default since Java 24, which the deserializer now replaces with its own
+  check); deeper bodies are 400 with `INVALID_PAYLOAD`.
 
 ### Fixed
 
 - Request bodies that are malformed in structure (an Atom link without `rel`, an unknown navigation
   link title, an `m:ref` without `id`, an invalid `xml:base`, an empty body, a 4.01 JSON delta entry
   without `@id`, ...) were 500 (a `NullPointerException` or `IllegalArgumentException`); they are now
-  400 with the new `DeserializerException.MessageKeys.INVALID_PAYLOAD`.
+  400, most with the new `DeserializerException.MessageKeys.INVALID_PAYLOAD` (an unknown navigation
+  link title uses `NAVIGATION_PROPERTY_NOT_FOUND`; XML that is not well-formed keeps `IO_EXCEPTION`).
+  `EdmException` and `ODataRuntimeException` from the EDM provider are not converted: they still
+  propagate as server errors.
 - Primitive values that match the literal syntax but do not fit the Java type (for example the year
   `+999999999` for `Edm.Date` or `Edm.DateTimeOffset`) were 500; `valueOfString` now throws
-  `EdmPrimitiveTypeException` and `validate` returns false.
+  `EdmPrimitiveTypeException` and `validate` returns false. `Edm.DateTimeOffset` values outside the
+  range of epoch milliseconds are rejected for `Timestamp` on every JDK (`Timestamp.from` wrapped them
+  silently on Java 17 and 21).
 - A change-set part that refers to an unknown Content-ID (`$7/...`) was 500; it is now 400
-  (`BatchDeserializerException`, `INVALID_CONTENT_ID`).
+  (`BatchDeserializerException` with the new key `UNKNOWN_CONTENT_ID_REFERENCE`). API change:
+  `BatchReferenceRewriter.replaceReference` now declares `throws BatchDeserializerException`.
 - `server-core-ext` (`ServiceDispatcher`): `$entity` without `$id`, an invalid `$id` and an `$id` that
   names `$metadata` or another non-entity resource were 500; they are now 400. With two or more query
-  options besides `$id`, the options after the first were glued on with a second `?`.
+  options besides `$id`, the options after the first were glued on with a second `?`. The `$id` value
+  is decoded once only, so an encoded `%` in a key (`People('a%2520b')` in the query) is kept.
 - `server-core-ext`: the streams of referenced and core vocabulary documents are closed after reading.
 - The XML deserializer configures its shared `XMLInputFactory` once instead of on every call.
 
@@ -56,7 +66,9 @@ All notable changes to this project are documented here. The format follows
 
 - With Quarkus 3.40.2.1 the Quarkus modules resolve Netty 4.1.140.Final and Vert.x 4.5.36. OWASP
   dependency-check (NVD) reports no open advisory for them; the Netty 4.1.136 / Vert.x 4.5.30 entry
-  under 5.0.1 is resolved. The consuming application's Quarkus BOM still decides.
+  under 5.0.1 is resolved. Correction to that entry: the 3.39.5 BOM itself managed Netty 4.1.138 and
+  Vert.x 4.5.34; the older Vert.x 4.5.30 came from this project's own override, now removed. The
+  consuming application's Quarkus BOM still decides.
 
 ## 5.0.1 - 2026-12-24
 

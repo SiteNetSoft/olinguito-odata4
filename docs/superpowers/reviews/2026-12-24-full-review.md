@@ -70,8 +70,11 @@ spot-checked.
 - Failure: 5,000 nested inline entries (about 1 MB) on a 512 KB worker stack: `StackOverflowError` on
   Java 17 and 21. Java 25's StAX parser stops at its own element-depth default, which hides the problem
   on the newest JDK only. A `StackOverflowError` is an `Error`: it escapes every `catch (Exception)`.
-- Fix: the reader returned by `getReader` counts element depth and fails with an `XMLStreamException`
-  (400) past 500 levels (about 160 inline levels; the JSON side is bounded by Jackson's nesting limit).
+- Fix: the reader returned by `getReader` counts element depth and fails past 100 levels (about 30
+  inline levels) with `INVALID_PAYLOAD` (400). 100 is the JDK parser's own default since Java 24; that
+  JDK limit is switched off on the shared factory where supported (`jdk.xml.maxElementDepth=0`), so the
+  same check and message key apply on every JDK. (First version: 500 levels and `IO_EXCEPTION`;
+  changed in the fix wave below.) The JSON side is bounded by Jackson's nesting limit.
 - Tests: `DeserializerRobustnessTest.xmlDeeplyNestedInlineEntities` (red on Java 21 before the fix),
   `xmlModerateNestingStillWorks`, `jsonDeeplyNestedInlineEntities` (guard: already 400 through
   Jackson's `StreamReadConstraints`).
@@ -292,10 +295,10 @@ Minor items, each with the proposed fix:
 - **B-D3** `ServiceRequest.parseLink` strips the service path with `indexOf`, so a link whose path
   contains the service path later (or not at all) is parsed from the wrong offset. Same family as the
   2026-12-16 request-path D3.
-- **C-D1** `EdmDuration` and `EdmDecimal` parse up to the body size limit of digits with
-  `new BigDecimal(String)`, which is super-linear for very long strings (a 1 MB digit string is about a
-  second). The 10,000-digit bound of C-C1 applies to Decimal after the pattern check; apply a length
-  bound before `BigDecimal` in both.
+- **C-D1** `EdmDuration` parses its day/hour/minute/second fields with `new BigDecimal(String)` up to
+  the body size limit of digits, which is super-linear for very long strings (a 1 MB digit string is
+  about a second). `EdmDecimal` is not affected: its 10,000-digit bound (C-C1) is checked on the pattern
+  groups before any `BigDecimal` is built. Apply a length bound before `BigDecimal` in `EdmDuration`.
 - **C-D2** `EdmDecimal.validatePrecisionAndScale(String, Integer, String)` for `Scale="floating"`
   manipulates the exponent through `String.valueOf(exponents + 95).substring(1)`; the arithmetic is
   hard to follow and not covered for positive exponents above 96. Rewrite against the decimal128
@@ -337,3 +340,42 @@ Minor items, each with the proposed fix:
 - Deprecation warnings: `@Recorder`, `RuntimeValue`, `@Record`/`ExecutionTime` are deprecated in
   favour of the new recorder model (`ODataRecorder`, `ODataClientRecorder`, `ODataClientProcessor`).
 - Not exercised: runtime behaviour on Vert.x 5 (the extension tests did not compile), native image.
+
+## Fix wave after the independent review
+
+An independent review of the branch found two Important and nine Minor problems in the fixes above.
+All were fixed test-first (the new tests were run against the earlier fixes and failed) unless noted.
+
+- **I1** `EdmDecimal.plainLength` counted zero with a negative scale (`0E999999999`) as a billion
+  digits, so `valueToString` rejected a value that `validate` accepted. Zero now has plain length 1
+  (`toPlainString()` is `"0"`). Test: `EdmDecimalTest.hugeExponentIsRejectedWithoutExpansion`.
+- **I2** `Timestamp.from(instant)` wraps silently on Java 17 and 21 when the epoch milliseconds overflow
+  a long, so `Edm.DateTimeOffset` `+999999999-12-31T00:00:00Z` was accepted on those JDKs despite the
+  changelog. The Timestamp is now built from `instant.toEpochMilli()` (which throws) plus the nanos.
+  Test: `EdmDateTimeOffsetTest.outOfRangeYearIsAnInvalidLiteral` asserts the rejection for the default
+  type on every JDK again (commit 38cedebbe had loosened it).
+- **M1** The `RuntimeException` safety net of both deserializers also turned `EdmException` and
+  `ODataRuntimeException` from a failing EDM provider into a 400. Those now propagate unchanged. Tests:
+  `DeserializerRobustnessTest.edmProviderFailurePassesThroughJson` / `...Xml`.
+- **M2** The depth limit surfaced as `IO_EXCEPTION`, and on Java 25 the JDK's own limit (100) fired
+  first. The bound is now 100 on every JDK, the JDK limit is disabled on the shared factory where
+  supported, and the failure is `INVALID_PAYLOAD`. Test: `xmlDeeplyNestedInlineEntities` checks the key.
+- **M3** The unknown Content-ID error said "at line '0'". New key `UNKNOWN_CONTENT_ID_REFERENCE`
+  ("Content-ID reference '%1$s' not found.", the reference bounded like other echoes).
+  `BatchReferenceRewriter.replaceReference` now declares `throws BatchDeserializerException` (noted in
+  the changelog). Tests: `BatchReferenceRewriterTest`, and end to end
+  `ODataHandlerImplTest.batchChangeSetWithUnknownContentIdReferenceIsBadRequest` (400 for the `$batch`).
+- **M4** `$id` paths were decoded twice (`Decoder.decode` then `URI.getPath()`), and `parseLink`
+  decoded once more. Both now keep the raw path and query. Test:
+  `ServiceDispatcherTest.entityIdKeepsEncodingAndJoinsOptions` (`People('a%2520b')`, `&a=1&b=2`).
+- **M5** The 10,000 bound counts the digit characters of the literal including leading zeros. Kept
+  (it also bounds the work before `BigDecimal`); the changelog now says so.
+- **M6** C-D1 above was out of date (Decimal is bounded before `BigDecimal`); corrected.
+- **M7** The 5.0.1 Known entry blamed the 3.39.5 BOM for Vert.x 4.5.30; the BOM managed 4.5.34 /
+  Netty 4.1.138, and 4.5.30 came from the removed override. Corrective sentence in the changelog.
+- **M8** `escapeHtml` did not escape `"`, and `DebugTabBody` wrote the response content type into
+  `src="data:..."` unescaped. Both fixed. Tests: `DebugTabBodyTest.escapeHtmlEscapesQuotes` (and the
+  JSON body expectation now shows `&quot;`), `DebugTabRequestTest.htmlEscapesHeaderNames`.
+- **M9** Missing tests added: option joining and raw `$id` (above), the fraction-side bound
+  (`1E-10000` valid with scale 10,000, `1E-10001` not), header-name escaping, `$batch` end to end, and
+  `EdmDurationTest.fractionWithTrailingZerosStillParses` (`PT1.000S`).
