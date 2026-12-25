@@ -64,7 +64,9 @@ public class BatchDeserializerException extends DeserializerException {
     /** parameter: line */
     FORBIDDEN_HEADER,
     /** parameter: line */
-    INVALID_BASE_URI;
+    INVALID_BASE_URI,
+    /** parameter: the Content-ID the request refers to */
+    UNKNOWN_CONTENT_ID_REFERENCE;
 
     @Override
     public String getKey() {

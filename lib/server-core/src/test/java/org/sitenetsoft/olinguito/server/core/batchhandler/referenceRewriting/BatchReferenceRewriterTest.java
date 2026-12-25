@@ -36,6 +36,7 @@ class BatchReferenceRewriterTest {
     request.setRawODataPath("/$7/NavPropertyETTwoPrimOne");
     final BatchDeserializerException e = assertThrows(BatchDeserializerException.class,
         () -> new BatchReferenceRewriter().replaceReference(request));
-    assertEquals(BatchDeserializerException.MessageKeys.INVALID_CONTENT_ID, e.getMessageKey());
+    assertEquals(BatchDeserializerException.MessageKeys.UNKNOWN_CONTENT_ID_REFERENCE, e.getMessageKey());
+    assertEquals("Content-ID reference '7' not found.", e.getLocalizedMessage());
   }
 }

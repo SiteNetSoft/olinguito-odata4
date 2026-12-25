@@ -29,6 +29,7 @@ import org.sitenetsoft.olinguito.server.api.ODataRequest;
 import org.sitenetsoft.olinguito.server.api.ODataResponse;
 import org.sitenetsoft.olinguito.server.api.deserializer.batch.BatchDeserializerException;
 import org.sitenetsoft.olinguito.server.api.deserializer.batch.BatchDeserializerException.MessageKeys;
+import org.sitenetsoft.olinguito.server.core.uri.parser.ParserLimits;
 
 public class BatchReferenceRewriter {
   private static final String REG_EX_REFERENCE = "\\$(.*)(/.*)?";
@@ -54,7 +55,7 @@ public class BatchReferenceRewriter {
         // a client error (400), not a server error: the request refers to a Content-ID that no earlier
         // part of the change set created
         throw new BatchDeserializerException("Required Content-Id for reference not found.",
-            MessageKeys.INVALID_CONTENT_ID, "0");
+            MessageKeys.UNKNOWN_CONTENT_ID_REFERENCE, ParserLimits.boundParameters(reference));
       }
     }
   }

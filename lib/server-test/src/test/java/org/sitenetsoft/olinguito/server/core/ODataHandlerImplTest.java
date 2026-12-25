@@ -2294,4 +2294,41 @@ class ODataHandlerImplTest {
     assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), response.getStatusCode());
     assertFalse(bodyOf(response).contains(ECHO_MARKER));
   }
+
+  /** A change-set part that refers to an unknown Content-ID makes the whole $batch a 400, not a 500. */
+  @Test
+  void batchChangeSetWithUnknownContentIdReferenceIsBadRequest() throws Exception {
+    final String crlf = "\r\n";
+    final String body = "--batch_1" + crlf
+        + "Content-Type: multipart/mixed; boundary=changeset_1" + crlf
+        + crlf
+        + "--changeset_1" + crlf
+        + "Content-Type: application/http" + crlf
+        + "Content-Transfer-Encoding: binary" + crlf
+        + "Content-Id: 1" + crlf
+        + crlf
+        + "PATCH $7 HTTP/1.1" + crlf
+        + "Content-Type: application/json" + crlf
+        + crlf
+        + "{}" + crlf
+        + "--changeset_1--" + crlf
+        + crlf
+        + "--batch_1--";
+    final ODataRequest request = new ODataRequest();
+    request.setMethod(HttpMethod.POST);
+    request.setRawBaseUri(BASE_URI);
+    request.setRawODataPath("$batch");
+    request.setRawRequestUri(BASE_URI + "/$batch");
+    request.setRawServiceResolutionUri("");
+    request.addHeader(HttpHeader.CONTENT_TYPE, Collections.singletonList("multipart/mixed;boundary=batch_1"));
+    request.setBody(new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)));
+
+    final OData odata = OData.newInstance();
+    final ServiceMetadata metadata = odata.createServiceMetadata(new EdmTechProvider(), Collections.emptyList());
+    final ODataHandlerImpl handler = new ODataHandlerImpl(odata, metadata, new ServerCoreDebugger(odata));
+    handler.register(new org.sitenetsoft.olinguito.server.tecsvc.processor.TechnicalBatchProcessor(
+        new org.sitenetsoft.olinguito.server.tecsvc.data.DataProvider(odata, metadata.getEdm())));
+
+    assertEquals(HttpStatusCode.BAD_REQUEST.getStatusCode(), handler.process(request).getStatusCode());
+  }
 }
