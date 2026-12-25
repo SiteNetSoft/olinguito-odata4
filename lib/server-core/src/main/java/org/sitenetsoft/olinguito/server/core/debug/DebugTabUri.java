@@ -505,7 +505,7 @@ public class DebugTabUri implements DebugTab {
     if (uriInfo.getKind() == UriInfoKind.resource) {
       writer.append("<h2>Resource Path</h2>\n")
           .append("<ul>\n<li class=\"json\">");
-      try (JsonGenerator json = jsonFactory.createGenerator(writer).useDefaultPrettyPrinter()) {
+      try (JsonGenerator json = htmlJson(jsonFactory, writer)) {
         appendURIResourceParts(json, uriInfo.getUriResourceParts());
         json.flush();
         writer.append("\n</li>\n</ul>\n");
@@ -514,7 +514,7 @@ public class DebugTabUri implements DebugTab {
       writer.append("<h2>Crossjoin EntitySet Names</h2>\n")
           .append("<ul>\n");
       for (final String name : uriInfo.asUriInfoCrossjoin().getEntitySetNames()) {
-        writer.append("<li>").append(name).append("</li>\n");
+        writer.append("<li>").append(DebugResponseHelperImpl.escapeHtml(name)).append("</li>\n");
       }
       writer.append("</ul>\n");
     } else {
@@ -530,7 +530,7 @@ public class DebugTabUri implements DebugTab {
     if (uriInfo.getSearchOption() != null) {
       writer.append("<h2>Search Option</h2>\n")
           .append("<ul>\n<li class=\"json\">");
-      try (JsonGenerator json = jsonFactory.createGenerator(writer).useDefaultPrettyPrinter()) {
+      try (JsonGenerator json = htmlJson(jsonFactory, writer)) {
         appendSearchJson(json, uriInfo.getSearchOption().getSearchExpression());
         json.flush();
         writer.append("\n</li>\n</ul>\n");
@@ -540,7 +540,7 @@ public class DebugTabUri implements DebugTab {
     if (uriInfo.getFilterOption() != null) {
       writer.append("<h2>Filter Option</h2>\n")
           .append("<ul>\n<li class=\"json\">");
-      try (JsonGenerator json = jsonFactory.createGenerator(writer).useDefaultPrettyPrinter()) {
+      try (JsonGenerator json = htmlJson(jsonFactory, writer)) {
         appendExpressionJson(json, uriInfo.getFilterOption().getExpression());
         json.flush();
         writer.append("\n</li>\n</ul>\n");
@@ -550,7 +550,7 @@ public class DebugTabUri implements DebugTab {
     if (uriInfo.getOrderByOption() != null) {
       writer.append("<h2>OrderBy Option</h2>\n")
           .append("<ul>\n<li class=\"json\">");
-      try (JsonGenerator json = jsonFactory.createGenerator(writer).useDefaultPrettyPrinter()) {
+      try (JsonGenerator json = htmlJson(jsonFactory, writer)) {
         appendOrderByItemsJson(json, uriInfo.getOrderByOption().getOrders());
         json.flush();
         writer.append("\n</li>\n</ul>\n");
@@ -560,7 +560,7 @@ public class DebugTabUri implements DebugTab {
     if (uriInfo.getExpandOption() != null) {
       writer.append("<h2>Expand Option</h2>\n")
           .append("<ul>\n<li class=\"json\">");
-      try (JsonGenerator json = jsonFactory.createGenerator(writer).useDefaultPrettyPrinter()) {
+      try (JsonGenerator json = htmlJson(jsonFactory, writer)) {
         appendExpandedPropertiesJson(json, uriInfo.getExpandOption().getExpandItems());
         json.flush();
         writer.append("\n</li>\n</ul>\n");
@@ -571,7 +571,7 @@ public class DebugTabUri implements DebugTab {
       writer.append("<h2>Selected Properties</h2>\n")
           .append("<ul>\n");
       for (final SelectItem selectItem : uriInfo.getSelectOption().getSelectItems()) {
-        writer.append("<li>").append(getSelectString(selectItem)).append("</li>\n");
+        writer.append("<li>").append(DebugResponseHelperImpl.escapeHtml(getSelectString(selectItem))).append("</li>\n");
       }
       writer.append("</ul>\n");
     }
@@ -579,7 +579,7 @@ public class DebugTabUri implements DebugTab {
     if (uriInfo.getApplyOption() != null) {
       writer.append("<h2>Apply Option</h2>\n")
           .append("<ul>\n<li class=\"json\">");
-      try (JsonGenerator json = jsonFactory.createGenerator(writer).useDefaultPrettyPrinter()) {
+      try (JsonGenerator json = htmlJson(jsonFactory, writer)) {
         appendApplyItemsJson(json, uriInfo.getApplyOption().getApplyItems());
         json.flush();
         writer.append("\n</li>\n</ul>\n");
@@ -621,5 +621,11 @@ public class DebugTabUri implements DebugTab {
       }
     }
     return options;
+  }
+
+  /** A pretty-printing JSON generator whose output is HTML-escaped on its way into the page. */
+  private static JsonGenerator htmlJson(final JsonFactory jsonFactory, final Writer writer) throws IOException {
+    return jsonFactory.createGenerator(new DebugResponseHelperImpl.HtmlEscapingWriter(writer))
+        .useDefaultPrettyPrinter();
   }
 }

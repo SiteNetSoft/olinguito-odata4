@@ -24,6 +24,7 @@ package org.sitenetsoft.olinguito.server.core.debug;
 import static org.hamcrest.CoreMatchers.allOf;
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.endsWith;
+import static org.hamcrest.CoreMatchers.not;
 import static org.hamcrest.CoreMatchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -234,6 +235,21 @@ class DebugTabUriTest extends AbstractDebugTabTest {
             + "<tr><td class=\"name\">customQuery</td><td class=\"value\">customValue</td></tr>\n"
             + "</tbody>\n"
             + "</table>\n")));
+  }
+
+  /** Request text shown in the HTML debug page must be HTML-escaped (reflected XSS otherwise). */
+  @Test
+  void htmlEscapesRequestText() throws Exception {
+    final DebugTabUri tab = new DebugTabUri(new UriInfoImpl().setKind(UriInfoKind.all)
+        .setQueryOption(new SearchOptionImpl().setSearchExpression(
+            new SearchTermImpl("<script>alert(1)</script>")))
+        .setQueryOption(new CustomQueryOptionImpl().setName("<img src=x onerror=alert(2)>").setText("v")));
+
+    final String html = createHtml(tab);
+    assertThat(html, allOf(
+        not(containsString("<script>")), not(containsString("<img")),
+        containsString("&lt;script&gt;alert(1)&lt;/script&gt;"),
+        containsString("<tr><td class=\"name\">&lt;img src=x onerror=alert(2)&gt;</td>")));
   }
 
   @Test

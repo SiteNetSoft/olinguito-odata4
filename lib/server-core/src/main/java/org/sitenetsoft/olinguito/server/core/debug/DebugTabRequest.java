@@ -71,7 +71,8 @@ public class DebugTabRequest implements DebugTab {
       List<String> headersList = entry.getValue();
       if (headersList != null && !headersList.isEmpty()) {
         for (String headerValue : headersList) {
-          writer.append("<tr><td class=\"name\">").append(entry.getKey()).append("</td>")
+          writer.append("<tr><td class=\"name\">")
+          .append(DebugResponseHelperImpl.escapeHtml(entry.getKey())).append("</td>")
           .append("<td class=\"value\">")
           .append(DebugResponseHelperImpl.escapeHtml(headerValue))
           .append("</td></tr>\n");

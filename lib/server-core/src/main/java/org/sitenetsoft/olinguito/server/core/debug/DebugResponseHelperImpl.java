@@ -259,6 +259,49 @@ public class DebugResponseHelperImpl implements DebugResponseHelper {
     return value == null ? null : value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
   }
 
+  /**
+   * A writer that HTML-escapes everything written through it; JSON embedded in the HTML debug page goes
+   * through it, because JSON strings may carry request text such as <code>&lt;script&gt;</code>.
+   * Closing it only flushes: the page writer stays open.
+   */
+  static final class HtmlEscapingWriter extends Writer {
+    private final Writer target;
+
+    HtmlEscapingWriter(final Writer target) {
+      this.target = target;
+    }
+
+    @Override
+    public void write(final char[] buffer, final int offset, final int length) throws IOException {
+      for (int i = offset; i < offset + length; i++) {
+        final char c = buffer[i];
+        switch (c) {
+        case '&':
+          target.write("&amp;");
+          break;
+        case '<':
+          target.write("&lt;");
+          break;
+        case '>':
+          target.write("&gt;");
+          break;
+        default:
+          target.write(c);
+        }
+      }
+    }
+
+    @Override
+    public void flush() throws IOException {
+      target.flush();
+    }
+
+    @Override
+    public void close() throws IOException {
+      flush();
+    }
+  }
+
   protected static void appendJsonTable(final JsonGenerator gen, final Map<String, String> entries)
       throws IOException {
     if (entries == null || entries.isEmpty()) {
@@ -283,7 +326,7 @@ public class DebugResponseHelperImpl implements DebugResponseHelper {
         .append("</thead>\n<tbody>\n");
     if (entries != null && !entries.isEmpty()) {
       for (final Map.Entry<String, String> entry : entries.entrySet()) {
-        writer.append("<tr><td class=\"name\">").append(entry.getKey()).append("</td>")
+        writer.append("<tr><td class=\"name\">").append(escapeHtml(entry.getKey())).append("</td>")
             .append("<td class=\"value\">")
             .append(escapeHtml(entry.getValue()))
             .append("</td></tr>\n");
