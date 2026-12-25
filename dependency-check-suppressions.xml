@@ -23,7 +23,7 @@
   <suppress>
     <notes><![CDATA[
       False positive: the CPE maps the Quarkus SPI jar quarkus-hibernate-validator-spi
-      (version 3.39.5, the Quarkus version) to the Hibernate Validator product, which is
+      (versioned like Quarkus itself) to the Hibernate Validator product, which is
       affected by CVE-2023-1932 only in Hibernate Validator itself (fixed in 6.2.x / 7.0.x / 8.0.x).
     ]]></notes>
     <packageUrl regex="true">^pkg:maven/io\.quarkus/quarkus-hibernate-validator-spi@.*$</packageUrl>

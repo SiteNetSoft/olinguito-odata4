@@ -3,6 +3,24 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Changed
+
+- Quarkus 3.40.2.1 (was 3.39.5). The root `pom.xml` is the only place that sets `quarkus.version`;
+  the `fit` module's `test-quarkus` profile no longer pins its own (older) version.
+- The build no longer imports `vertx-stack-depchain` 4.5.30 ahead of the Quarkus BOM. That override
+  was added for an older Quarkus and by now pinned an older Vert.x than the BOM; the Quarkus modules
+  get Vert.x and Netty from the Quarkus BOM again.
+- `server-tecsvc-quarkus` declares a build-order-only dependency on `server-adapter-quarkus-deployment`,
+  so a parallel build (`-T`) no longer fails when the Quarkus build runs before that module.
+
+### Known
+
+- With Quarkus 3.40.2.1 the Quarkus modules resolve Netty 4.1.140.Final and Vert.x 4.5.36. OWASP
+  dependency-check (NVD) reports no open advisory for them; the Netty 4.1.136 / Vert.x 4.5.30 entry
+  under 5.0.1 is resolved. The consuming application's Quarkus BOM still decides.
+
 ## 5.0.1 - 2026-12-24
 
 The first release after a line-by-line review of the server request path, the URI parser, the JSON
