@@ -149,6 +149,8 @@ class DeserializerRobustnessTest extends AbstractODataDeserializerTest {
     final String payload = body.toString();
     final Throwable thrown = onSmallStack(() -> xml().entity(bytes(payload), type("ETTwoPrim")));
     assertInstanceOf(DeserializerException.class, thrown);
+    // the same key on every JDK (Java 25's parser has its own depth limit of 100)
+    assertEquals(DeserializerException.MessageKeys.INVALID_PAYLOAD, ((DeserializerException) thrown).getMessageKey());
   }
 
   @Test
@@ -201,5 +203,26 @@ class DeserializerRobustnessTest extends AbstractODataDeserializerTest {
         new ODataJsonDeserializer(ContentType.JSON, metadata, new Constantsv01())
             .entity(bytes(body), type("ETTwoPrim")));
     assertEquals(DeserializerException.MessageKeys.INVALID_PAYLOAD, e.getMessageKey());
+  }
+
+  /** An EDM provider failure is a server problem: it must not be turned into a 400 by the payload safety net. */
+  @Test
+  void edmProviderFailurePassesThroughJson() {
+    final EdmEntityType failing = org.mockito.Mockito.mock(EdmEntityType.class, invocation -> {
+      throw new org.sitenetsoft.olinguito.commons.api.edm.EdmException("provider failed");
+    });
+    assertThrows(org.sitenetsoft.olinguito.commons.api.edm.EdmException.class,
+        () -> json().entity(bytes("{\"PropertyInt16\":1}"), failing));
+  }
+
+  @Test
+  void edmProviderFailurePassesThroughXml() {
+    final EdmEntityType failing = org.mockito.Mockito.mock(EdmEntityType.class, invocation -> {
+      throw new org.sitenetsoft.olinguito.commons.api.edm.EdmException("provider failed");
+    });
+    final String body = "<atom:entry" + NS + "><atom:content type=\"application/xml\"><metadata:properties>"
+        + "<data:PropertyInt16>1</data:PropertyInt16></metadata:properties></atom:content></atom:entry>";
+    assertThrows(org.sitenetsoft.olinguito.commons.api.edm.EdmException.class,
+        () -> xml().entity(bytes(body), failing));
   }
 }

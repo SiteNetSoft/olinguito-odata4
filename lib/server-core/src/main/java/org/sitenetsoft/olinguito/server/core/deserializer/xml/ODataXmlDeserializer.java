@@ -53,6 +53,8 @@ import org.sitenetsoft.olinguito.commons.api.data.ValueType;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmAction;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmComplexType;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmEntityType;
+import org.sitenetsoft.olinguito.commons.api.ex.ODataRuntimeException;
+import org.sitenetsoft.olinguito.commons.api.edm.EdmException;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmEnumType;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmNavigationProperty;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmParameter;
@@ -80,14 +82,22 @@ public class ODataXmlDeserializer implements ODataDeserializer {
     // Configured once: changing the shared factory on every call raced with readers being created.
     FACTORY.setProperty(XMLInputFactory.SUPPORT_DTD, false);
     FACTORY.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+    // The depth bound below applies on every JDK and reports INVALID_PAYLOAD. The JDK parser's own
+    // limit (100 by default since Java 24, none before) is set out of the way where it is supported.
+    try {
+      FACTORY.setProperty("jdk.xml.maxElementDepth", 0);
+    } catch (final IllegalArgumentException e) {
+      // another StAX implementation: DepthLimitingReader still applies
+    }
   }
 
   /**
    * The deepest element nesting a request body may have. Inline entities (deep insert) and nested
    * complex values are read recursively; this bound keeps the recursion far from the end of a worker
-   * thread's stack. 500 elements allow some 160 levels of inline entities.
+   * thread's stack. 100 elements (the JDK parser's own default since Java 24) allow some 30 levels of
+   * inline entities.
    */
-  static final int MAX_ELEMENT_DEPTH = 500;
+  static final int MAX_ELEMENT_DEPTH = 100;
 
   private static final QName propertiesQName = new QName(Constants.NS_METADATA, Constants.PROPERTIES);
   private static final QName propertyValueQName = new QName(Constants.NS_METADATA, Constants.VALUE);
@@ -141,12 +151,27 @@ public class ODataXmlDeserializer implements ODataDeserializer {
 
     private XMLEvent count(final XMLEvent event) throws XMLStreamException {
       if (event.isStartElement() && ++depth > MAX_ELEMENT_DEPTH) {
-        throw new XMLStreamException("Elements are nested deeper than " + MAX_ELEMENT_DEPTH + " levels.");
+        throw new DepthExceededException();
       } else if (event.isEndElement()) {
         depth--;
       }
       return event;
     }
+  }
+
+  /** Thrown by {@link DepthLimitingReader}; reported as {@code INVALID_PAYLOAD}, not as an I/O problem. */
+  private static final class DepthExceededException extends XMLStreamException {
+    private static final long serialVersionUID = 1L;
+
+    DepthExceededException() {
+      super("Elements are nested deeper than " + MAX_ELEMENT_DEPTH + " levels.");
+    }
+  }
+
+  private static DeserializerException streamFailure(final XMLStreamException e) {
+    return new DeserializerException(e.getMessage(), e, e instanceof DepthExceededException
+        ? DeserializerException.MessageKeys.INVALID_PAYLOAD
+        : DeserializerException.MessageKeys.IO_EXCEPTION);
   }
 
   /** A malformed payload that slipped past the checks above (missing attribute, invalid URI, ...). */
@@ -342,10 +367,12 @@ public class ODataXmlDeserializer implements ODataDeserializer {
           edmProperty.isCollection());
       return DeserializerResultImpl.with().property(property)
           .build();
+    } catch (final EdmException | ODataRuntimeException e) {
+      throw e; // a failing EDM provider or library bug, not a malformed body
     } catch (final RuntimeException e) {
       throw invalidPayload(e);
-    } catch (XMLStreamException e) {
-      throw new DeserializerException(e.getMessage(), e, DeserializerException.MessageKeys.IO_EXCEPTION);
+    } catch (final XMLStreamException e) {
+      throw streamFailure(e);
     } catch (final EdmPrimitiveTypeException e) {
       throw new DeserializerException(e.getMessage(), e,
           DeserializerException.MessageKeys.INVALID_VALUE_FOR_PROPERTY);
@@ -668,11 +695,12 @@ public class ODataXmlDeserializer implements ODataDeserializer {
       }
       return DeserializerResultImpl.with().entity(entity)
           .build();
+    } catch (final EdmException | ODataRuntimeException e) {
+      throw e; // a failing EDM provider or library bug, not a malformed body
     } catch (final RuntimeException e) {
       throw invalidPayload(e);
-    } catch (XMLStreamException e) {
-      throw new DeserializerException(e.getMessage(), e,
-          DeserializerException.MessageKeys.IO_EXCEPTION);
+    } catch (final XMLStreamException e) {
+      throw streamFailure(e);
     } catch (final EdmPrimitiveTypeException e) {
       throw new DeserializerException(e.getMessage(), e,
           DeserializerException.MessageKeys.INVALID_ENTITY);
@@ -757,10 +785,12 @@ public class ODataXmlDeserializer implements ODataDeserializer {
         }
       }
       return DeserializerResultImpl.with().entityCollection(entityCollection).build();
+    } catch (final EdmException | ODataRuntimeException e) {
+      throw e; // a failing EDM provider or library bug, not a malformed body
     } catch (final RuntimeException e) {
       throw invalidPayload(e);
     } catch (final XMLStreamException e) {
-      throw new DeserializerException(e.getMessage(), e, DeserializerException.MessageKeys.IO_EXCEPTION);
+      throw streamFailure(e);
     } catch (final EdmPrimitiveTypeException e) {
       throw new DeserializerException(e.getMessage(), e,
           DeserializerException.MessageKeys.INVALID_VALUE_FOR_PROPERTY);
@@ -785,10 +815,12 @@ public class ODataXmlDeserializer implements ODataDeserializer {
         }
       }
       return DeserializerResultImpl.with().entityReferences(references).build();
+    } catch (final EdmException | ODataRuntimeException e) {
+      throw e; // a failing EDM provider or library bug, not a malformed body
     } catch (final RuntimeException e) {
       throw invalidPayload(e);
-    } catch (XMLStreamException e) {
-      throw new DeserializerException(e.getMessage(), e, DeserializerException.MessageKeys.IO_EXCEPTION);
+    } catch (final XMLStreamException e) {
+      throw streamFailure(e);
     }
   }
 
@@ -832,10 +864,12 @@ public class ODataXmlDeserializer implements ODataDeserializer {
       }
       return DeserializerResultImpl.with().actionParameters(parameters)
           .build();
+    } catch (final EdmException | ODataRuntimeException e) {
+      throw e; // a failing EDM provider or library bug, not a malformed body
     } catch (final RuntimeException e) {
       throw invalidPayload(e);
-    } catch (XMLStreamException e) {
-      throw new DeserializerException(e.getMessage(), e, DeserializerException.MessageKeys.IO_EXCEPTION);
+    } catch (final XMLStreamException e) {
+      throw streamFailure(e);
     } catch (final EdmPrimitiveTypeException e) {
       throw new DeserializerException(e.getMessage(), e,
           DeserializerException.MessageKeys.INVALID_VALUE_FOR_PROPERTY);

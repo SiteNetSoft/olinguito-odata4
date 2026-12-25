@@ -82,6 +82,8 @@ import org.sitenetsoft.olinguito.commons.api.data.ValueType;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmAction;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmComplexType;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmEntityType;
+import org.sitenetsoft.olinguito.commons.api.ex.ODataRuntimeException;
+import org.sitenetsoft.olinguito.commons.api.edm.EdmException;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmEnumType;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmMapping;
 import org.sitenetsoft.olinguito.commons.api.edm.EdmNavigationProperty;
@@ -189,6 +191,8 @@ public class ODataJsonDeserializer implements ODataDeserializer {
           .build();
     } catch (final IOException e) {
       throw wrapParseException(e);
+    } catch (final EdmException | ODataRuntimeException e) {
+      throw e; // a failing EDM provider or library bug, not a malformed body
     } catch (final RuntimeException e) {
       throw invalidPayload(e);
     }
@@ -249,6 +253,8 @@ public class ODataJsonDeserializer implements ODataDeserializer {
           .build();
     } catch (final IOException e) {
       throw wrapParseException(e);
+    } catch (final EdmException | ODataRuntimeException e) {
+      throw e; // a failing EDM provider or library bug, not a malformed body
     } catch (final RuntimeException e) {
       throw invalidPayload(e);
     }
@@ -615,6 +621,8 @@ public class ODataJsonDeserializer implements ODataDeserializer {
 
     } catch (final IOException e) {
       throw wrapParseException(e);
+    } catch (final EdmException | ODataRuntimeException e) {
+      throw e; // a failing EDM provider or library bug, not a malformed body
     } catch (final RuntimeException e) {
       throw invalidPayload(e);
     }
@@ -765,6 +773,8 @@ public class ODataJsonDeserializer implements ODataDeserializer {
       return result;
     } catch (final IOException e) {
       throw wrapParseException(e);
+    } catch (final EdmException | ODataRuntimeException e) {
+      throw e; // a failing EDM provider or library bug, not a malformed body
     } catch (final RuntimeException e) {
       throw invalidPayload(e);
     }
@@ -1587,6 +1597,8 @@ public class ODataJsonDeserializer implements ODataDeserializer {
       return DeserializerResultImpl.with().property(property).build();
     } catch (final IOException e) {
       throw wrapParseException(e);
+    } catch (final EdmException | ODataRuntimeException e) {
+      throw e; // a failing EDM provider or library bug, not a malformed body
     } catch (final RuntimeException e) {
       throw invalidPayload(e);
     }
@@ -1642,6 +1654,8 @@ public class ODataJsonDeserializer implements ODataDeserializer {
       return DeserializerResultImpl.with().property(property).build();
     } catch (final IOException e) {
       throw wrapParseException(e);
+    } catch (final EdmException | ODataRuntimeException e) {
+      throw e; // a failing EDM provider or library bug, not a malformed body
     } catch (final RuntimeException e) {
       throw invalidPayload(e);
     }
@@ -1678,6 +1692,8 @@ public class ODataJsonDeserializer implements ODataDeserializer {
       return DeserializerResultImpl.with().entityReferences(parsedValues).build();
     } catch (final IOException e) {
       throw wrapParseException(e);
+    } catch (final EdmException | ODataRuntimeException e) {
+      throw e; // a failing EDM provider or library bug, not a malformed body
     } catch (final RuntimeException e) {
       throw invalidPayload(e);
     } catch (final URISyntaxException e) {
